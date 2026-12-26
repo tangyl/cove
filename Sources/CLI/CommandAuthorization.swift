@@ -1,0 +1,137 @@
+import AppKit
+import CryptoKit
+import Security
+
+extension Library {
+    func useTool(_ query:Msg,connection:FileHandle?=nil)async {
+        func respond(_ s:String,_ success:Bool=false){
+            if let connection{try? PipeIO.send([success ? "status":"error":s],connection)}
+            if opened {message(s)}
+        }
+        guard opened,!managingApprovals,!managingBackups,!edgeActive,!savingChanges,!busy,!stale,!quitWaiting,draft==nil,!addingGroup,let file,let bytes,
+              let alias=query["alias"],ToolRule.validAlias(alias),let op=query["action"],["run","agent","exec"].contains(op) else{return respond("请先解锁 Cove 并完成当前操作。")}
+        let matches=rows.filter{!$0.bin && $0.tool?.alias==alias}
+        guard matches.count==1,let stored=matches.first,!stored.credentialExpired,let configured=stored.tool,stored.kind==(op=="agent" ? "SSH 密钥":"API Key") else{return respond("没有唯一、有效的授权。")}
+        let token=session
+        let caller=connection.flatMap(Caller.init)
+        if connection != nil && caller==nil{return respond("无法核验调用来源。")}
+        await loadApprovals()
+        guard session==token,opened,self.file==file,approvalsLoaded,!busy,!savingChanges,!stale,!managingApprovals,!managingBackups,!edgeActive,!quitWaiting,draft==nil,!addingGroup,self.bytes==bytes else{return respond("密码库已锁定或变更。")}
+        guard connection.flatMap(Caller.init)==caller,rows.contains(stored) else{return respond("调用状态已变化。")}
+        let area:AccessArea=op=="agent" ? .agent:.command
+        let source=caller?.auditSource ?? "Cove"
+        let command=ExecCommand(request:query)
+        let args=command.map{Array($0.argv.dropFirst())} ?? []
+        let summary=CommandSummary(op:op,rule:configured,args:args)
+        var logged=false,blockedReason="校验未通过"
+        defer{
+            if !logged{audit(area,.blocked,blockedReason,rowID:stored.id,label:alias,source:source,command:summary,token:token)}
+        }
+        if paused(area){blockedReason="本机已暂停";return respond("授权中心已暂停此类调用。")}
+        let agent=ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
+        if op=="agent" && (agent==nil || (connection != nil && query["agent"] != agent)){return respond("请使用与 Cove 相同的 Mac 系统 ssh-agent。")}
+        let cwd=query["cwd"] ?? ""
+        var resolvedRow=stored
+        if op != "agent" {
+            guard configured.automaticAliyun != true else{return respond("请先在 Cove 编辑这条授权，核对 aliyun 路径并保存以绑定指纹。")}
+            guard
+                  let current=try? configured.resolved(cwd) else{blockedReason="程序路径、指纹或签名校验失败";return respond("授权程序缺失、路径或指纹变化，或签名无效。已阻止调用，请核实来源后重新绑定。")}
+            resolvedRow.tool=current
+        }
+        let row=resolvedRow
+        guard let rule=row.tool else{return}
+        if let issue=rule.issue(row,others:rows,cwd:cwd){return respond(issue)}
+        let access:CommandAccess = op=="agent" ? .once:CommandParsers.access(rule,op:op,args:args,host:row.api.configuredGitHost)
+        guard access != .deny else{
+            blockedReason=CommandAccess.deny.label
+            return respond(blockedReason)
+        }
+        if op=="exec" {
+            guard let command,connection != nil else{return respond("命令参数不完整。")}
+            if let issue=command.issue(row,rule){return respond(issue)}
+        }
+        if op != "agent"{
+            guard approvalError.isEmpty,approvalDisk != nil else{return respond("本机审批记录不可写，已停止交付凭据。")}
+            guard row.api.recognizedGit.map({$0.command==CommandParsers.lookup(rule.program)?.executable}) ?? true else{
+                blockedReason="绑定程序与凭据类型不匹配";return respond(blockedReason)
+            }
+        }
+        let paths=caller?.chain.map{$0.path} ?? []
+        func candidate()->ApprovalEntry?{
+            guard op != "agent",access == .remember,approvalError.isEmpty,approvalsLoaded,!paths.isEmpty else{return nil}
+            return try? ApprovalEntry(row:stored,rule:rule,op:op,args:args,paths:paths,scope:.once)
+        }
+        let request=candidate()
+        let existing=approvals.match(request)
+        let matchedID=existing==nil ? nil:approvals.active.first{$0.target==request?.target}?.id
+        var preparedID:UUID?
+        func log(_ result:String,_ status:AuditResult = .allowed,remember:ApprovalScope = .once){
+            guard session==token,opened else{return}
+            logged=true
+            var next=approvals
+            if let preparedID{next.events.removeAll{$0.id==preparedID}}
+            if let request,remember != .once{next.remember(request.granting(remember))}
+            next.record(alias,result,source,op=="agent" ? "":rule.project,area:area,result:status,rowID:stored.id,
+                        grantID:remember == .once ? matchedID:request?.id,program:op=="agent" ? nil:rule.program,digest:op=="agent" ? nil:rule.digest,command:summary)
+            storeApprovals(next)
+        }
+        let review=caller?.review(summary,op:op,rule:rule) ?? "来源  Cove 应用内操作"
+        let decision=existing.map{"匹配授权 · "+$0.rawValue} ?? "请在 Cove 核对并使用 Touch ID"
+        if let connection {
+            do{try PipeIO.send(["review":review+(op=="agent" ? "":"\n目录  "+Caller.safe(rule.project)),"decision":decision],connection)}catch{return}
+        }
+        edgeActive=true
+        var ownsApproval=true
+        defer{if ownsApproval && session==token{edgeActive=false;edgeContext?.invalidate();edgeContext=nil;edgeDialog=nil}}
+        var choice=ApprovalScope.once
+        if existing==nil {
+            guard (try? Store.read(file))==bytes else{return respond("密码库已变更，请重新发起。")}
+            let data=TouchRequest.command(command,op:op,rule:rule,caller:caller,shortcut:query["shortcut"] ?? "no",
+                row:row,file:file,remember:request != nil,error:approvalError)
+            guard let answer=await reviewWithTouch(data),answer == .once || (request != nil && data.canRemember) else{
+                if session==token{log("未批准或指纹验证已取消",.denied)}
+                return respond("未批准、指纹验证已取消或请求已超时。")
+            }
+            choice=answer
+        }
+        guard session==token,opened,!stale,!busy,!savingChanges,!quitWaiting,!managingApprovals,
+              draft==nil,!addingGroup,self.file==file,self.bytes==bytes,!stored.credentialExpired,(try? Store.read(file))==bytes,
+              rows.first(where:{$0.id==stored.id})==stored,
+              connection.flatMap(Caller.init)==caller,
+              request?.target==candidate()?.target,!paused(area),
+              existing==nil || (approvalError.isEmpty && approvals.match(request)==existing),
+              op=="agent" || (try? configured.resolved(cwd))==rule else{return respond("调用状态已变化，请重新发起。")}
+        let outcome=existing.map{"自动批准 · "+$0.rawValue} ?? "已批准 · "+choice.rawValue
+        // Persist intent before any handoff. Only a successful handoff may create
+        // a remembered grant. Replace the pending event after the handoff.
+        if op != "agent"{
+            var intent=approvals
+            intent.record(alias,"已核准 · 待执行",source,rule.project,area:area,result:.allowed,rowID:stored.id,
+                          grantID:matchedID,program:rule.program,digest:rule.digest,command:summary)
+            guard storeApprovals(intent) else{return respond("审计写入或核对失败，未交付凭据。")}
+            preparedID=intent.events.first?.id
+            guard connection.flatMap(Caller.init)==caller,!stored.credentialExpired,
+                  (try? Store.read(file))==bytes else{log("交付前调用状态已变化",.blocked);return respond("调用状态已变化。")}
+        }
+        if let command,let connection {
+            do{
+                var grant=try ExecGrant(command,row,rule,cwd:cwd)
+                try grant.deliver(to:connection)
+                recordUse(stored.id,issued:true)
+                log(outcome,remember:choice)
+                message(approvalError.isEmpty ? outcome+" · "+alias:approvalError)
+            }catch{log("凭据交付失败",.failed);respond("程序、凭据或授权状态已变化，或请求过大。")}
+            return
+        }
+        let task=Task.detached{(try? Tools.launch(row,rule,agent:agent,cwd:cwd))==true}
+        log(outcome,remember:choice)
+        ownsApproval=false;edgeActive=false
+        let ok=await task.value
+        if ok && opened && session==token{
+            if op=="agent"{noteAgent(row)}
+            recordUse(stored.id,issued:op != "agent")
+        }
+        log(ok ? (op=="agent" ? "已加载 · 5 分钟":"程序正常退出"):"程序执行或加载失败",ok ? .done:.failed)
+        respond(ok ? op=="agent" ? "已加入 ssh-agent · 5 分钟":"已完成授权程序" : "执行失败，请检查绑定程序、私钥或代理。",ok)
+    }
+}

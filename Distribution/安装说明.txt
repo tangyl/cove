@@ -1,0 +1,18 @@
+Cove 4.8.6   ·   Microsoft Edge 扩展
+
+先安装并打开配套的 Cove 4.8.6。使用填充和保存功能需要已设置 Touch ID 的 Mac。
+
+1. 将「安装 Edge 扩展.command」与旁边的 Edge 文件夹放在一起，打开安装脚本。脚本会检查 /Applications/Cove.app 的版本与本机签名，校验扩展文件，为当前用户安装扩展并登记本机助手。已有 Cove 注册文件和同目录的旧版扩展会先备份到 ~/Library/Application Support/CoveBridge 下的 rollback 文件夹。
+2. 在 Edge 地址栏输入 edge://extensions，开启「开发人员模式」，选择「加载解压缩的扩展」。按 ⌘⇧G 输入以下路径并选择该目录。
+   ~/Library/Application Support/CoveBridge/Edge
+   请使用这个持久目录。已从相同目录加载 Cove 的用户只需点「重新加载」。从其他目录加载过旧版扩展时，请先在 Edge 中移除旧扩展，再加载此目录。
+3. 点工具栏的 Cove，确认顶部显示 4.8 · KDBX，底部显示已连接。升级后请刷新原来打开的网页。
+
+注册和改密时，点新密码框旁的「生成强密码」。提交同源 HTTPS 表单时，点「保存到 Cove」才会读取账号及待保存的密码。「仅提交」不读取输入值。请先确认网站接受了新密码，再通过 Touch ID 并在 Mac 上确认保存。生成的密码需完成保存后才能在 Cove 找回。
+
+扩展需要获准访问 HTTPS 页面来识别输入框，并通过本机消息与 Cove 通信。内嵌框架、跨域表单、验证码及部分脚本登录流程可能不显示提示。请遵守所在组织的浏览器策略。
+
+卸载扩展时，先从 Edge 中移除 Cove。若此后不再使用助手，可移除本次安装的扩展目录和以下文件。
+~/Library/Application Support/Microsoft Edge/NativeMessagingHosts/local.cove.fill.json
+
+扩展沿用清单版本 4.8.0，配套的安装脚本检查 Cove 4.8.6。已有相同扩展且应用路径未变时，可以直接重新加载。

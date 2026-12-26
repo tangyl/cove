@@ -1,0 +1,12 @@
+{
+  "name": "cove",
+  "private": true,
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "hash-wasm": "^4.13.0",
+    "kdbxweb": "^2.1.1"
+  },
+  "overrides": {
+    "@xmldom/xmldom": "$@xmldom/xmldom"
+  }
+}

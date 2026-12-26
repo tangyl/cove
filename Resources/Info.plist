@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.tangyl.CoveTwo</string>
+<key>CFBundleName</key><string>Cove</string>
+<key>CFBundleExecutable</key><string>Cove</string>
+<key>CFBundleIconFile</key><string>Cove.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>4.8.6</string>
+<key>CFBundleVersion</key><string>69</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>使用终端打开你确认的 SSH 或 SFTP 连接，命令不含密码。</string>
+</dict></plist>

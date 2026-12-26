@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Cove · 本地自动填充",
+  "version": "4.8.0",
+  "description": "为 HTTPS 表单生成强密码。提交时可选择保存到 Cove，经本机验证和确认后写入 KDBX。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy5vo6qpVNnyHdKe3pBzQ4PRBIPYfRa0py+W1qESTi/5kVbZkhXEh8o/fQZiETqqIVD4pT49iKykN/keXAKg1W3T9tcp4asxj5uCCKNnQVJnBtYYcD4HlvOs9eD0wliygW8cbEav1J1NmTIk8b2WUEf8n7B84QZqXwUNn/BTnNf2euUqE/hhBZbb055g1moPaKqYXz3GilOv+EF09RLQcUmH0cJvOuv3Cq7yps1lys/DboU82S8y7NZIgFAhBxIMobSfuEexFEi6J9QSNcWZEpik7vStZw+HUZNs2qacTHp+xdiAZWZC9opti8urRTkOpKJUycWf9KBukwIdY2RXCBQIDAQAB",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "action": {
+    "default_title": "Cove · KDBX 登录",
+    "default_popup": "panel.html"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "host_permissions": [
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "js": [
+        "forms.js",
+        "login.js",
+        "inline.js",
+        "generator.js",
+        "save.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

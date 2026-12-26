@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>Cove · KDBX</title>
+<style>
+*{box-sizing:border-box}body{width:354px;background:#f6f8fd;color:#192944;padding:18px;margin:0;font:14px system-ui}
+header,section{display:flex;align-items:center;gap:9px}header{font-weight:700;font-size:19px}img{width:31px;border-radius:9px}
+small{font-size:11px;color:#455cbd;background:#e5ebff;border-radius:7px;padding:4px 7px}
+#site{font-weight:600;overflow-wrap:anywhere;margin:17px 0 12px}
+button{display:block;font:inherit;text-align:left;background:#e4eafa;color:#243a7e;padding:11px 13px;border:none;border-radius:9px;width:100%;margin:7px 0;cursor:pointer}
+button:hover{background:#d5e0fb}#fill,#confirm{background:#385ada;color:white}#fill:hover,#confirm:hover{background:#2642b7}
+p{color:#65738a;line-height:1.5;margin-bottom:0;font-size:12px;overflow-wrap:anywhere}button[hidden]{display:none}
+section{border-top:1px solid #dee4f0;margin-top:14px;padding-top:12px;font-size:12px;color:#526784}#ping{margin:0 0 0 auto;padding:4px;width:auto;background:none;color:#385ada;font-size:12px}
+#matches{margin:15px 0}#accounts{max-height:226px;overflow:auto}
+.bar,.entry{display:flex;align-items:center;gap:9px;justify-content:space-between}
+.bar{font-size:12px;color:#526784;margin-bottom:6px}
+.bar button,#pages button{background:none;color:#385ada;width:auto;font-size:12px;padding:3px;margin:0}
+.entry{background:white;border:1px solid #dee4f0;margin:4px 0;padding:10px}
+.entry:hover{background:#edf1ff;border-color:#95aaf6}
+.entry span{min-width:0;flex:1}.entry b,.entry em{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
+.entry em{color:#526784;font:12px system-ui;margin-top:3px}
+.entry strong{color:#385ada;font-size:12px}
+#pages:not([hidden]){display:flex;justify-content:space-between}
+button:disabled{opacity:.45}
+</style>
+<header><img alt="" src="icon.png">Cove <small>4.8 · KDBX</small></header>
+<div id="site"></div>
+<div id="matches" hidden>
+<div class="bar"><b id="count">匹配账号</b><button id="locate">在 Cove 中查看全部 ↗</button></div>
+<div id="accounts"></div>
+<div id="pages" hidden><button id="prev">上一页</button><button id="next">下一页</button></div>
+</div>
+<button id="fill" hidden>填充已有登录</button>
+<button id="prepare" hidden>在 Cove 中手动填写或生成…</button>
+<button id="confirm" hidden>网站已接受，确认保存…</button>
+<button id="cancel" hidden>取消本次保存</button>
+<p id="info">注册或改密时，点新密码框旁的「生成强密码」。提交时选择「保存到 Cove」才读取本次账号和密码。</p>
+<section><span id="state">检查连接中…</span><button id="ping">刷新</button></section>
+<script src="panel.js"></script></html>
