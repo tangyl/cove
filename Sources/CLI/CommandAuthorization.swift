@@ -2,8 +2,30 @@ import AppKit
 import CryptoKit
 import Security
 
+// Retain only the session marker across an automatic lock. The previous
+// authorization frame, including all decrypted data, must return first.
+@MainActor private final class IdleTransfer {
+    var session:UUID?
+}
+
 extension Library {
     func useTool(_ query:Msg,connection:FileHandle?=nil)async {
+        if !opened,let connection {
+            await lockedTool(query,connection:connection)
+            return
+        }
+        let transfer=IdleTransfer(),peer=connection.flatMap(Caller.init),original=file
+        await openedTool(query,connection:connection,transfer:transfer)
+        guard let token=transfer.session,let connection else{return}
+        guard session==token,!opened,file==original,let peer,Caller(connection)==peer,
+              LocalLink.waiting(connection),!Task.isCancelled else{
+            try? PipeIO.send(["error":"调用已结束或密码库状态已变化。"],connection)
+            return
+        }
+        await lockedTool(query,connection:connection,announced:true)
+    }
+
+    private func openedTool(_ query:Msg,connection:FileHandle?,transfer:IdleTransfer)async {
         func respond(_ s:String,_ success:Bool=false){
             if let connection{try? PipeIO.send([success ? "status":"error":s],connection)}
             if opened {message(s)}
@@ -29,32 +51,18 @@ extension Library {
         }
         if paused(area){blockedReason="本机已暂停";return respond("授权中心已暂停此类调用。")}
         let agent=ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
-        if op=="agent" && (agent==nil || (connection != nil && query["agent"] != agent)){return respond("请使用与 Cove 相同的 Mac 系统 ssh-agent。")}
         let cwd=query["cwd"] ?? ""
-        var resolvedRow=stored
-        if op != "agent" {
-            guard configured.automaticAliyun != true else{return respond("请先在 Cove 编辑这条授权，核对 aliyun 路径并保存以绑定指纹。")}
-            guard
-                  let current=try? configured.resolved(cwd) else{blockedReason="程序路径、指纹或签名校验失败";return respond("授权程序缺失、路径或指纹变化，或签名无效。已阻止调用，请核实来源后重新绑定。")}
-            resolvedRow.tool=current
-        }
-        let row=resolvedRow
-        guard let rule=row.tool else{return}
-        if let issue=rule.issue(row,others:rows,cwd:cwd){return respond(issue)}
-        let access:CommandAccess = op=="agent" ? .once:CommandParsers.access(rule,op:op,args:args,host:row.api.configuredGitHost)
-        guard access != .deny else{
-            blockedReason=CommandAccess.deny.label
-            return respond(blockedReason)
-        }
-        if op=="exec" {
-            guard let command,connection != nil else{return respond("命令参数不完整。")}
-            if let issue=command.issue(row,rule){return respond(issue)}
-        }
-        if op != "agent"{
-            guard approvalError.isEmpty,approvalDisk != nil else{return respond("本机审批记录不可写，已停止交付凭据。")}
-            guard row.api.recognizedGit.map({$0.command==CommandParsers.lookup(rule.program)?.executable}) ?? true else{
-                blockedReason="绑定程序与凭据类型不匹配";return respond(blockedReason)
-            }
+        let binding:CommandBinding
+        do{
+            binding=try CommandBinding(stored,others:rows,op:op,command:command,cwd:cwd,agent:agent,
+                                       requestedAgent:query["agent"],remote:connection != nil)
+        }catch let reason as BindingIssue {
+            if reason.message==CommandAccess.deny.label{blockedReason=reason.message}
+            return respond(reason.message)
+        }catch{return respond("授权校验失败。")}
+        let row=binding.row,rule=binding.rule,access=binding.access
+        if op != "agent" && (!approvalError.isEmpty || approvalDisk==nil){
+            return respond("本机审批记录不可写，已停止交付凭据。")
         }
         let paths=caller?.chain.map{$0.path} ?? []
         func candidate()->ApprovalEntry?{
@@ -76,9 +84,9 @@ extension Library {
             storeApprovals(next)
         }
         let review=caller?.review(summary,op:op,rule:rule) ?? "来源  Cove 应用内操作"
-        let decision=existing.map{"匹配授权 · "+$0.rawValue} ?? "请在 Cove 核对并使用 Touch ID"
+        let decision=existing.map{"匹配授权 · "+$0.rawValue} ?? ("请在 Cove 核对并使用 "+authName)
         if let connection {
-            do{try PipeIO.send(["review":review+(op=="agent" ? "":"\n目录  "+Caller.safe(rule.project)),"decision":decision],connection)}catch{return}
+            do{try PipeIO.send(["review":review+(op=="agent" ? "":"\n目录  "+Caller.safe(rule.project)),"decision":decision,"wait":existing==nil ? "caller":"bounded"],connection)}catch{return}
         }
         edgeActive=true
         var ownsApproval=true
@@ -88,16 +96,18 @@ extension Library {
             guard (try? Store.read(file))==bytes else{return respond("密码库已变更，请重新发起。")}
             let data=TouchRequest.command(command,op:op,rule:rule,caller:caller,shortcut:query["shortcut"] ?? "no",
                 row:row,file:file,remember:request != nil,error:approvalError)
-            guard let answer=await reviewWithTouch(data),answer == .once || (request != nil && data.canRemember) else{
-                if session==token{log("未批准或指纹验证已取消",.denied)}
-                return respond("未批准、指纹验证已取消或请求已超时。")
+            guard let answer=await reviewWithTouch(data,connection:connection,restartAfterIdleLock:{transfer.session=$0}),
+                  answer == .once || (request != nil && data.canRemember) else{
+                if transfer.session != nil{return}
+                if session==token{log("未批准或本机验证已取消",.denied)}
+                return respond("未批准、本机验证已取消或请求已超时。")
             }
             choice=answer
         }
         guard session==token,opened,!stale,!busy,!savingChanges,!quitWaiting,!managingApprovals,
               draft==nil,!addingGroup,self.file==file,self.bytes==bytes,!stored.credentialExpired,(try? Store.read(file))==bytes,
               rows.first(where:{$0.id==stored.id})==stored,
-              connection.flatMap(Caller.init)==caller,
+              connection.flatMap(Caller.init)==caller,connection.map(LocalLink.waiting) ?? true,
               request?.target==candidate()?.target,!paused(area),
               existing==nil || (approvalError.isEmpty && approvals.match(request)==existing),
               op=="agent" || (try? configured.resolved(cwd))==rule else{return respond("调用状态已变化，请重新发起。")}

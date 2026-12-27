@@ -3,8 +3,9 @@ import Security
 
 enum Tools {
     static let help="""
-    Cove · 需先解锁 Mac 客户端
+    Cove · 需先打开 Mac 客户端
       cove <别名> [参数…]    调用当前库绑定的程序，例如 cove glab mr list
+      cove create api-key | ssh-key   在 Cove 新建，参数见 cove create --help
       cove status                  查看锁定、保存和同步状态
       cove doctor                  诊断连接、同步、授权和程序绑定
       cove search <关键词…>         查找条目，只显示类型、标题和短 ID
@@ -15,12 +16,13 @@ enum Tools {
       cove auth revoke <UUID>     撤销一条授权
       cove cp [-rn] [--dry-run] <本地路径> cove://<文件包名>[/相对路径]
       cove cp [-rn] [--dry-run] cove://<文件包名>[/相对路径] <本地路径>    覆盖或导出需要逐次审批
-      cove agent <别名>    将 OpenSSH 密钥加入 Mac 的 ssh-agent，限时 5 分钟
+      cove agent <别名>    将 SSH 密钥加入 Mac 的 ssh-agent，限时 5 分钟
       cove run <别名>      在绑定目录运行预先选择的程序，不接收额外参数
       cove exec <别名> -- <绑定程序> [参数…]    传入参数并保留终端输入、输出和退出码
       cove exec aliyun-prod -- aliyun sts GetCallerIdentity
-      exec、run、agent、cp、ls、tree、auth、status、doctor、search 是内置子命令。独立快捷链接可在凭据详情单独开启。
-    单次授权核对后直接使用 Touch ID，记住命令需另选范围并确认。exec 的输出由目标程序控制，请勿传入或打印密钥。
+      exec、run、agent、cp、ls、tree、auth、status、doctor、search、create 是内置子命令。独立快捷链接可在凭据详情单独开启。
+    已启用 Touch ID 或本次运行已启用 PIN 时，锁库也可在审批窗口核对并允许一次。其他密码库操作需要先解锁。
+    解锁后单次授权直接使用 Touch ID 或 PIN，记住命令需另选范围并确认。exec 的输出由目标程序控制，请勿传入或打印密钥。
     """
     static func cli(socketURL:URL=LocalLink.file,arguments:[String]=CommandLine.arguments)->Never {
         var args=arguments
@@ -37,6 +39,9 @@ enum Tools {
                 try PipeIO.send(["origin":"cove-cli","action":"resolve","alias":alias],socket)
                 let mapping=try PipeIO.read(socket)
                 try socket.close()
+                if mapping["mode"]=="locked"{
+                    lockedShortcut(args,alias:alias,shortcut:shortcut,socketURL:socketURL)
+                }
                 guard let expanded=ExecCommand.expand(args,mapping) else{
                     FileHandle.standardError.write(Data(("Cove · "+(mapping["error"] ?? "此别名不接受参数，请检查 exec 授权。")+"\n").utf8));exit(2)
                 }
@@ -70,6 +75,11 @@ enum Tools {
         FileHandle.standardOutput.write(Data((field.stringValue+"\n").utf8));field.stringValue="";exit(0)
     }
     static func launch(_ row:Row,_ rule:ToolRule,agent:String?,cwd:String)throws->Bool {
+        let p=try start(row,rule,agent:agent,cwd:cwd)
+        p.waitUntilExit()
+        return p.terminationStatus==0
+    }
+    static func start(_ row:Row,_ rule:ToolRule,agent:String?,cwd:String)throws->Process {
         guard !row.credentialExpired,!row.bin,rule.issue(row,others:[],cwd:cwd)==nil else{throw Failure.invalid}
         let p=Process()
         p.standardInput=FileHandle.nullDevice;p.standardOutput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice
@@ -95,7 +105,6 @@ enum Tools {
             p.currentDirectoryURL=URL(fileURLWithPath:rule.project);p.arguments=[]
             try p.run()
         }
-        p.waitUntilExit()
-        return p.terminationStatus==0
+        return p
     }
 }

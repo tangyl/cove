@@ -17,7 +17,7 @@ async function existing(tab,doc) {
     const origin = url.origin;
     const [check] = await chrome.scripting.executeScript({target:doc?{tabId,documentIds:[doc]}:{tabId},func:fill,args:[origin,null,doc?'inline':null]});
     if (!check?.result || !check.documentId || (doc && check.documentId!==doc)) return status(tabId,'—','请打开单个可见密码框的同源 HTTPS 登录页');
-    await status(tabId,'…','正在等待指纹和账号确认');
+    await status(tabId,'…','正在等待本机验证和账号确认');
     const response = await chrome.runtime.sendNativeMessage('local.cove.fill',{origin});
     if(response.error) return status(tabId,'!',response.error);
     if(response.origin !== origin || typeof response.password !== 'string') throw Error();

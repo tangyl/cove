@@ -86,7 +86,7 @@ struct ToolRule:Codable,Equatable {
     func issue(_ row:Row,others:[Row],cwd:String?=nil)->String?{
         guard Self.validAlias(alias),!others.contains(where:{!$0.bin && $0.id != row.id && $0.tool?.alias==alias}) else{return "别名须唯一，以小写字母开头，只含小写字母、数字、- 或 _，最长 48 位。"}
         if row.kind=="SSH 密钥" && (row.secret.isEmpty || row.secret.utf8.contains(0) || row.secret.uppercased().contains("{REF:")) {return "请填写有效密钥。"}
-        if row.kind=="SSH 密钥"{return KeyInfo(row.secret)==nil ? "请选择 OpenSSH 格式的单个私钥。":nil}
+        if row.kind=="SSH 密钥"{return row.sshInfo==nil ? "请选择有效的 OpenSSH 或 RSA PEM 私钥。":nil}
         guard row.kind=="API Key" else{return "不支持此类凭据。"}
         if let git=row.api.git,URL(fileURLWithPath:program).lastPathComponent != git.command {
             return "请为 "+git.rawValue+" 模板绑定 "+git.command+"。"

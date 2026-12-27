@@ -32,7 +32,7 @@ struct Root:View {
                 VStack(spacing:0){
                     if let panel=m.reviewPanel{
                         HStack(spacing:10){
-                            Image(systemName:"touchid").foregroundStyle(blue)
+                            Image(systemName:m.approvalIcon).foregroundStyle(blue)
                             Text("有一项请求正在等待授权")
                             Spacer()
                             Button("查看待授权请求"){panel.reveal()}

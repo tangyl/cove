@@ -18,7 +18,7 @@ struct Detail:View {
                 VStack(spacing:16){
                     Image(systemName:"lock.doc").font(.system(size:44)).foregroundStyle(blue)
                     Text(r.label).font(.title2.bold())
-                    Button("使用 Touch ID 查看"){
+                    Button("验证后查看"){
                         Task{if await m.approveAction(r.isFile ? "查看加密文件包":"查看加密笔记"),m.selected==r{allowed=true}}
                     }.buttonStyle(.borderedProminent)
                 }
@@ -40,8 +40,8 @@ struct EntryDetails:View {
             if let alias=r.tool?.alias,ToolRule.directAlias(alias){return "cove "+alias}
             return r.api.serviceName
         }
-        if r.isFile{return r.guarded==true ? "受 Touch ID 保护":"加密文件包"}
-        if r.isNote{return r.protectedNote ? "受 Touch ID 保护":"加密笔记"}
+        if r.isFile{return r.guarded==true ? "需本机验证":"加密文件包"}
+        if r.isNote{return r.protectedNote ? "需本机验证":"加密笔记"}
         if r.linked && !r.links.isEmpty{return "关联账号  ·  \(r.links.count) 个附加网址"}
         return r.host.isEmpty ? r.kind:r.host
     }
@@ -119,6 +119,7 @@ struct EntryDetails:View {
             }else if r.kind=="API Key"{
                 CredentialCard(m:m,row:r).id(r.id)
             }else{
+            if r.kind=="SSH 密钥"{SSHKeyDetails(m:m,row:r).id(r.id);Divider()}
             if r.kind=="登录" || !r.user.isEmpty {line("用户名",m.account(r));if !r.isServer || !r.secret.isEmpty{Divider()}}
             if (!r.isNote && !r.isServer) || !r.secret.isEmpty {
                 if let s=m.resolved(r) {line(r.kind=="SSH 密钥" ? "私钥":"密码",s,hide:true)}

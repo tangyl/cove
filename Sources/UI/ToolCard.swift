@@ -52,7 +52,6 @@ struct ToolCard:View {
                 if let error=m.shortcutErrors[rule.alias]{Text(error).foregroundStyle(.orange)}
                 command(rule.exampleCommand(row))
                 if ssh{
-                    if let k=KeyInfo(row.secret){metadata("公钥指纹",k.fingerprint)}
                     Button("加载到系统代理 · 5 分钟"){Task{await m.useTool(["action":"agent","alias":rule.alias])}}.disabled(m.savingChanges || m.stale)
                 }else{
                     metadata("程序",rule.automaticAliyun==true ? "自动识别 aliyun":rule.program)
@@ -67,7 +66,7 @@ struct ToolCard:View {
                     if expanded{details(rule)}
                 }.font(.callout)
                 if !ssh{
-                    Text("首次审批需 Touch ID。已记住的命令可在「授权中心」撤销。").font(.callout).foregroundStyle(.secondary)
+                    Text("首次审批需本机验证。已记住的命令可在「授权中心」撤销。").font(.callout).foregroundStyle(.secondary)
                 }
             }else{Text("调用已关闭。点击管理设置按次授权。").foregroundStyle(.secondary)}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(16)

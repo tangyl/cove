@@ -40,7 +40,7 @@ enum Store {
         defer{session.close()}
         return try session.request(req)
     }
-    static func commit(_ data:Data,at url:URL,previous:Data?,backupDir:URL=backups)throws {
+    static func commit(_ data:Data,at url:URL,previous:Data?,backupDir:URL=backups,beforeReplace:()throws->Void={})throws {
         guard data.count<=64*1024*1024 else{throw Failure.vaultSize}
         var err:NSError?,result:Result<Void,Error>?
         NSFileCoordinator().coordinate(writingItemAt:url,options:.forReplacing,error:&err){u in
@@ -55,6 +55,7 @@ enum Store {
                     let copy=folder.appendingPathComponent(name)
                     try previous.write(to:copy,options:.withoutOverwriting)
                     guard try Data(contentsOf:copy)==previous,try Data(contentsOf:u)==previous else {throw Failure.conflict}
+                    try beforeReplace()
                     try data.write(to:u,options:.atomic)
                 }else{
                     guard !fm.fileExists(atPath:u.path) else {throw Failure.conflict}

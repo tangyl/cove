@@ -20,8 +20,11 @@ struct Gate:View {
     @State private var pw=""
     @State private var repeatPW=""
     @FocusState var typing:Bool
+    @State private var useMaster=false
+    private var pinMode:Bool{m.usingPIN && !m.creating && !useMaster}
     func unlock(){
-        guard !pw.isEmpty,!m.busy,!m.savingChanges else{return}
+        guard !pw.isEmpty,!m.busy,!m.savingChanges,!m.edgeActive else{return}
+        if pinMode{m.unlockPIN(pw);pw="";return}
         if m.creating && (pw != repeatPW || pw.count<12){m.problem="请使用至少 12 个字符的新主密码，两次输入须一致。";return}
         m.pendingWindowUnlock=false
         m.perform(m.creating ? "create":"open",pw:pw);pw="";repeatPW=""
@@ -33,21 +36,38 @@ struct Gate:View {
             VStack(spacing:16){
                 Mark(size:58).shadow(color:blue.opacity(0.18),radius:12,y:6)
                 Text(m.creating ? "创建加密数据库":"Cove").font(.system(size:28,weight:.bold,design:.rounded))
+                if let request=m.creation {
+                    HStack{
+                        Label("命令行请求新建 "+request.kind,systemImage:"terminal")
+                        Button("取消"){m.resetCreation()}.buttonStyle(.link)
+                    }.font(.callout)
+                }
                 if m.savingChanges {HStack{ProgressView().controlSize(.small);Text("已锁定 · 正在完成后台保存")}}
                 if let url=m.file {
                     Label(url.lastPathComponent,systemImage:"lock.doc").font(.headline).lineLimit(1).truncationMode(.middle).help(url.path)
                     Text(url==Library.fallback ? "iCloud Drive  /  Cove":url.deletingLastPathComponent().path.replacingOccurrences(of:NSHomeDirectory(),with:"~")).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
-                    if !m.creating && m.touchEnabled {
+                    if !m.creating && m.touchUnlockReady {
                         Button{pw="";m.authenticateVault(enroll:false)}label:{
                             Label("使用 Touch ID 解锁",systemImage:"touchid").frame(maxWidth:.infinity)
                         }.controlSize(.large)
                     }
-                    SecureField(m.creating ? "新主密码（至少 12 个字符）":"输入主密码",text:$pw).focused($typing).onSubmit{if !m.creating{unlock()}}
+                    SecureField(m.creating ? "新主密码（至少 12 个字符）":pinMode ? "输入本机 PIN":"输入主密码",text:$pw).focused($typing).onSubmit{if !m.creating{unlock()}}
                     if m.creating {SecureField("再次输入",text:$repeatPW).onSubmit(unlock)}
-                    Button(action:unlock){Text(m.creating ? "创建 KDBX 4.0":"解锁密码库").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent).disabled(pw.isEmpty)
+                    Button(action:unlock){Text(m.creating ? "创建 KDBX 4.0":pinMode ? "用 PIN 解锁":"解锁密码库").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent).disabled(pw.isEmpty)
                 } else {Text("选择已有的 KDBX 文件，或创建一个新库。").foregroundStyle(.secondary)}
-                if m.file != nil && !m.creating && !m.touchEnabled {
-                    Text("用主密码解锁后，可在左下角开启 Touch ID").font(.caption).foregroundStyle(.secondary)
+                if m.file != nil && !m.creating && (!m.touchUnlockReady || m.lid.down) {
+                    if m.usingPIN{
+                        Button(pinMode ? "改用主密码":"改用 PIN"){
+                            pw="";m.problem="";useMaster.toggle();typing=true
+                        }.buttonStyle(.link)
+                    }else if m.pinBlocked{
+                        Text("用主密码解锁后可再次使用 PIN。").font(.caption).foregroundStyle(.secondary)
+                    }else if m.lid == .external{
+                        Text("先用主密码或可用的 Touch ID 解锁一次，之后可用已设置的合盖 PIN。").font(.caption).foregroundStyle(.secondary)
+                    }else{
+                        Text(m.offersPIN ? "请先使用主密码，解锁后可在「设置 → 安全」管理 PIN。":"用主密码解锁后，可在左下角开启 Touch ID")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 if !m.problem.isEmpty {Text(m.problem).foregroundStyle(.orange).font(.callout).fixedSize(horizontal:false,vertical:true)}
                 HStack(spacing:24){
@@ -55,9 +75,18 @@ struct Gate:View {
                     Button("新建数据库"){m.choose(true)}
                 }.buttonStyle(.link).controlSize(.regular)
                 Text("在本机解锁  ·  \(idle) 分钟无操作后锁定").font(.caption).foregroundStyle(.secondary)
-            }.textFieldStyle(.roundedBorder).controlSize(.large).disabled(m.busy || m.savingChanges || m.mergeWriting)
+            }.textFieldStyle(.roundedBorder).controlSize(.large).disabled(m.busy || m.savingChanges || m.mergeWriting || m.reviewPanel != nil)
                 .padding(38).frame(width:426).background(card,in:RoundedRectangle(cornerRadius:24)).shadow(color:blue.opacity(0.12),radius:28,y:12)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }.overlay(alignment:.top){
+            if let panel=m.reviewPanel{
+                Button{panel.reveal()}label:{Label("查看待审批请求",systemImage:m.approvalIcon)}
+                    .controlSize(.large).padding(.top,16)
+            }
         }.onAppear{typing=true}
+        .onReceive(m.$lid.dropFirst()){_ in if !m.creating{pw="";useMaster=false}}
+        .onReceive(m.$file.dropFirst()){_ in pw="";repeatPW="";useMaster=false}
+        .onReceive(m.$pinSession.dropFirst()){_ in pw="";useMaster=false}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in if pinMode{pw=""}}
     }
 }

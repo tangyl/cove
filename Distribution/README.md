@@ -1,6 +1,6 @@
-# 构建 Cove 4.8.6 通用版
+# 构建 Cove 4.10.1 通用版
 
-[下载本版源代码](https://github.com/tangyl/cove/tree/v4.8.6) 后在一份干净的副本中操作。开发版使用根目录的 build.sh，发行版通过 Distribution.patch 适配 macOS 13 和 14 并使用内置 Node.js。兼容性修改按仓库根目录的 MPL-2.0 提供。
+[下载本版源代码](../README.md) 后在一份干净的副本中操作。开发版使用根目录的 build.sh，发行版通过 Distribution.patch 适配 macOS 13 和 14 并使用内置 Node.js。兼容性修改按仓库根目录的 MPL-2.0 提供。
 
 发布时使用 macOS 15.6、Swift 6.1.2 和 macOS SDK 15.5。除 Xcode 命令行工具外，需要 npm 和可用的 /opt/homebrew/bin/node。先从 [Node.js 官方发行目录](https://nodejs.org/dist/v22.24.0/) 下载 node-v22.24.0-darwin-arm64.tar.gz 和 node-v22.24.0-darwin-x64.tar.gz，放到源码根目录。构建脚本会验证二者的 SHA-256 和可执行文件签名。
 

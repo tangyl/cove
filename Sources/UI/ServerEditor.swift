@@ -41,9 +41,13 @@ struct ServerEditor:View {
         if auth=="SSH 密钥"{
             Picker("关联密钥",selection:$server.keyID){
                 Text("请选择").tag("")
-                ForEach(m.rows.filter{!$0.bin && $0.kind=="SSH 密钥"}){r in
-                    Text(r.label+(r.tool==nil ? " · 未开启代理授权":"")).tag(r.id)
+                ForEach(m.rows.filter{!$0.bin && !$0.expired && $0.sshInfo != nil}){r in
+                    Text(r.label+" · "+String((r.sshInfo?.fingerprint ?? "").suffix(10))+(r.tool==nil ? " · 未授权":"")).tag(r.id)
                 }
+            }
+            if let item=m.activeRow(server.keyID),let info=item.sshInfo{
+                Text(info.fingerprint).font(.caption.monospaced()).textSelection(.enabled)
+                if item.tool==nil{Text("可先保存关联。连接前请在密钥条目中开启 ssh-agent 授权。").font(.caption).foregroundStyle(.orange)}
             }
             Text("连接时需确认加载到系统 ssh-agent，有效期 5 分钟。").font(.caption)
         }

@@ -17,10 +17,22 @@ enum CoveDefaults {
     static var promptOnLaunch:Bool{UserDefaults.standard.object(forKey:"promptOnLaunch") as? Bool ?? true}
 }
 @MainActor final class Library:ObservableObject {
-    @Published var file:URL? {didSet{if oldValue != file{clearApprovalSession();clearWorkspace()};updateTouch()}}
+    @Published var file:URL? {didSet{if oldValue != file{pinSession=nil;pinBlocked=false;resetCreation();clearApprovalSession();clearWorkspace()};updateTouch()}}
     @Published var domainSuggestion:String?
     @Published var touchEnabled=false
+    @Published var lid=MacLid.unknown
+    var sensorless:Bool?
+    var authRevision=UUID()
+    #if TESTING
+    var testNoSensor=false
+    var testLid=MacLid.unknown
+    #endif
+    @Published var pinSession:PINSession?
+    @Published var pinBlocked=false
+    var masterChecksRemaining=PINPolicy.attempts
     weak var settingsWindow:NSWindow?
+    weak var statusItem:NSStatusItem?
+    var hasStatusMenu:Bool{statusItem?.isVisible==true && statusItem?.button != nil}
     var pendingWindowUnlock=false
     @Published var past=[NavigationPoint]()
     @Published var future=[NavigationPoint]()
@@ -28,6 +40,10 @@ enum CoveDefaults {
     @Published var scrollRevision=0
     var local:LocalStore?
     var activityBlocked=false
+    @Published var creation:EntryRequest?
+    var creationFile:URL?
+    var creationSource=""
+    var showMainForEntry:(()->Void)?
     var draftID:UUID?
     var resuming:EditorSnapshot?
     @Published var activity=LocalActivity(){didSet{if scope=="recent" && oldValue.recent != activity.recent{listCache.resetFilter()}
@@ -96,12 +112,17 @@ enum CoveDefaults {
     @Published var progress=""
     var checking=false,reloadFailed=false,edgeActive=false
     var fillPanel:FillPanel?
+    #if TESTING
+    var testBrowserUnlock:((String)->String?)?
+    var testBrowserInFront:(()->Bool)?
+    #endif
     @Published var reviewPanel:ReviewPanel?
     var edgeDialog:NSAlert?,edgeContext:LAContext?
     var engine:VaultSession?
     var workerURL=Bundle.main.url(forResource:"vault",withExtension:"cjs")
     var backupDirectory=Store.backups
     @Published var saveRun:SaveRun?
+    @Published var browserWrite:Task<Void,Error>?
     var recoveryLogID:UUID?
     @Published var recoveryURL:URL?
     @Published var failedEdits=[Row]()
@@ -117,7 +138,7 @@ enum CoveDefaults {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Cove/Cove.kdbx")
     }
     init(){
-        defer {updateTouch()}
+        defer {updateTouch();refreshLid()}
         if let arg=CommandLine.arguments.dropFirst().first(where:{$0.hasPrefix("--suggest-domain=") || $0.hasPrefix("--suggest-ldap=")}){
             let pattern=String(arg.drop(while:{$0 != "="}).dropFirst()).lowercased()
             if LoginDomains.validPattern(pattern){domainSuggestion=pattern}
@@ -133,7 +154,7 @@ enum CoveDefaults {
         resetList()
     }
     func choose(_ create:Bool){
-        guard !opened,!busy,!mergeWriting,!savingChanges else{return}
+        guard !opened,!busy,!edgeActive,!mergeWriting,!savingChanges else{return}
         pendingWindowUnlock=false
         quickOnUnlock=false
         let panel:NSSavePanel=create ? NSSavePanel():NSOpenPanel()
@@ -142,7 +163,7 @@ enum CoveDefaults {
         panel.canCreateDirectories=true
         if panel.runModal() == .OK,let u=panel.url {
             if create && FileManager.default.fileExists(atPath:u.path){problem="请使用新的文件名，现有库不会被覆盖。";return}
-            file=u;creating=create;problem="";epoch=UUID()
+            resetCreation();file=u;creating=create;problem="";epoch=UUID()
         }
     }
     func message(_ s:String){
@@ -169,13 +190,27 @@ enum CoveDefaults {
         if pasteCount==p.changeCount {p.clearContents()}
         pasteCount=nil
     }
+    func mainWindowClosed(){
+        quickOnUnlock=false
+        pendingWindowUnlock=false
+        // Closing the gate cannot invalidate a separate locked CLI operation.
+        if !opened,reviewPanel?.waitsForCaller==true{return}
+        idleLock()
+    }
+    func idleLock(){
+        let restart=quickUnlockReady ? reviewPanel?.restartAfterIdleLock:nil
+        lock()
+        restart?(session)
+    }
     func lock(){
+        resetCreation()
         quickOnUnlock=false;dismissQuick?();duplicatesOpen=false;batchOpen=false;cancelLookup()
         managingBackups=false
         clearApprovalSession()
         flushNote();clearWorkspace();pendingNote=nil;mergeInput=nil;shortcutErrors=[:];seenVersions=[];hasCloudConflict=false
         pendingWindowUnlock=false
         vaultContext?.invalidate();vaultContext=nil;updateTouch()
+        browserWrite?.cancel()
         edgeContext?.invalidate();edgeContext=nil
         if let panel=fillPanel{panel.cancelOperation(nil);panel.orderOut(nil);fillPanel=nil}
         reviewPanel?.cancelOperation(nil);reviewPanel=nil
@@ -186,7 +221,8 @@ enum CoveDefaults {
         session=UUID();epoch=UUID();clearClipboard();opened=false;busy=false;rows=[];groups=[];password="";bytes=nil
         draft=nil;addingGroup=false;locatedOrigin=nil;query="";chosen="";scope="all";problem="";toast="";stale=false
     }
-    func perform(_ op:String,pw:String?=nil,row:Row?=nil,name:String?=nil,ids:[String]?=nil,imports:[FileImport]?=nil,complete:((Bool)->Void)?=nil){
+    func perform(_ op:String,pw:String?=nil,row:Row?=nil,name:String?=nil,ids:[String]?=nil,imports:[FileImport]?=nil,pinRevision:UUID?=nil,complete:((Bool)->Void)?=nil){
+        if !opened && edgeActive {complete?(false);return}
         if ["group","edit","star","restore"].contains(op){
             submit(op,row:row,name:name,complete:complete)
             return
@@ -233,6 +269,8 @@ enum CoveDefaults {
                         try? LocalStore.open(file:file,rootID:rootID,password:req.password,worker:worker)
                     }.value
                     guard session==token else{complete?(false);return}
+                    if let pinRevision,!currentAuth(pinRevision){throw PINIssue.changed}
+                    pinSession=nil;pinBlocked=false;masterChecksRemaining=PINPolicy.attempts
                     clearWorkspace()
                     if let disk{readLocalState(disk)}
                     else{localWarning="本机恢复库无法打开，队列写入已暂停。请检查空间或本机恢复密钥。"}
@@ -260,24 +298,27 @@ enum CoveDefaults {
                     message("本机已保存并复核 · "+elapsed+" 秒")
                 }else if op=="refresh"{originalFolders=[:];message("已读取最新版本")}
                 busy=false
+                if op=="open",creation != nil {
+                    do{try presentCreation()}catch{problem="无法打开新建窗口，请检查密码库状态。"}
+                }
                 refreshCloud()
                 complete?(true)
             }catch{
                 guard session==token else{complete?(false);return}
                 engine?.close();engine=nil
                 if op=="refresh"{reloadFailed=true;stale=true}
-                problem=(error as? Failure ?? .disk).rawValue
+                problem=(error as? PINIssue)?.message ?? (error as? Failure ?? .disk).rawValue
                 if error as? Failure == .conflict {stale=true}
             busy=false;complete?(false)
             }
         }
     }
     func start(){
-        guard !started else{return};started=true;startBrowser()
+        guard !started else{return};started=true;observeDisplays();refreshLid();startBrowser()
         NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.leftMouseDown,.rightMouseDown,.scrollWheel]){[weak self] e in
             guard let self else{return e}
             self.last=ProcessInfo.processInfo.systemUptime
-            if self.opened,self.reviewPanel==nil,self.quickWindow?.isVisible != true,!self.managingBackups,NSApp.keyWindow !== self.settingsWindow,NSApp.modalWindow==nil,self.draft==nil,!self.addingGroup,!self.busy,NSApp.keyWindow?.attachedSheet==nil,e.type == .keyDown {
+            if self.opened,self.reviewPanel==nil,self.fillPanel==nil,self.quickWindow?.isVisible != true,!self.managingBackups,NSApp.keyWindow !== self.settingsWindow,NSApp.modalWindow==nil,self.draft==nil,!self.addingGroup,!self.busy,NSApp.keyWindow?.attachedSheet==nil,e.type == .keyDown {
                 if e.keyCode==125 || e.keyCode==126 {self.move(e.keyCode==125 ? 1:-1);return nil}
                 if e.modifierFlags.contains(.command),e.charactersIgnoringModifiers?.lowercased()=="c",let r=self.selected,!r.bin,!r.isNote,!r.isFile {
                     if let t=NSApp.keyWindow?.firstResponder as? NSTextView,t.selectedRange.length>0{return e}
@@ -296,8 +337,10 @@ enum CoveDefaults {
             return e
         }
         let timer=Timer(timeInterval:2,repeats:true){[weak self] _ in Task{@MainActor in
-            guard let self,self.opened else{return}
-            if ProcessInfo.processInfo.systemUptime-self.last>=Double(CoveDefaults.idleMinutes*60) {self.lock();return}
+            guard let self else{return}
+            if self.pinSession != nil || self.lid.down{self.refreshLid()}
+            guard self.opened else{return}
+            if ProcessInfo.processInfo.systemUptime-self.last>=Double(CoveDefaults.idleMinutes*60) {self.idleLock();return}
             if self.approvals.grants.contains(where:{!$0.active()}){self.approvals.grants.removeAll{!$0.active()}}
             self.refreshReminders()
             self.refreshCloud()

@@ -1,10 +1,18 @@
 import AppKit
 
 extension Library {
-    func rebuildLocal()async{
+    func rebuildLocal(master:String="")async{
         guard local==nil,canMerge,!stale,let file,let root=groups.first?.id,let worker=workerURL else{return}
         let token=session
-        guard await approveAction("封存旧的本机恢复目录并创建新的本机恢复库"),token==session,canMerge,!stale,local==nil else{return}
+        // A damaged local.kdbx also makes the PIN record inaccessible.
+        // Recheck the master solely for archiving this broken workspace.
+        if recoveryWithMaster{
+            do{try verifyPINMaster(master)}
+            catch{if session==token{localWarning="主密码不正确，未封存旧目录。"};return}
+        }else{
+            guard await approveAction("封存旧的本机恢复目录并创建新的本机恢复库") else{return}
+        }
+        guard token==session,canMerge,!stale,local==nil,self.file==file else{return}
         let pw=password
         busy=true;progress="正在封存旧的本机目录…"
         let disk=await Task.detached{try? LocalStore.startFresh(file:file,rootID:root,password:pw,worker:worker)}.value
@@ -20,6 +28,7 @@ extension Library {
     }
     func readLocalState(_ disk:LocalStore){
         local=disk;localWarning=""
+        loadPIN(disk)
         do{
             if FileManager.default.fileExists(atPath:disk.url("activity.sealed").path){
                 activity=try disk.read("activity.sealed",as:LocalActivity.self)
@@ -49,6 +58,7 @@ extension Library {
         }catch{draftWarning=true}
     }
     func finishDraft(){
+        resetCreation()
         if let draftID{
             do{try local?.retire(draftID,kind:"draft")}
             catch{localWarning="草稿清理未完成，请查看本机恢复记录。"}

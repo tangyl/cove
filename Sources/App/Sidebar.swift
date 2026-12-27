@@ -95,14 +95,18 @@ struct Sidebar:View {
                 Button("授权中心"){m.managingApprovals=true}.disabled(!m.canMerge || m.managingBackups)
             }.buttonStyle(.link).padding(.horizontal,6).frame(height:26)
             HStack(spacing:6){
-                Button{touchOptions=true}label:{
-                    HStack(spacing:4){Image(systemName:"touchid");Text(m.touchEnabled ? "Touch ID 已开":"开启 Touch ID")}.fixedSize()
-                }.buttonStyle(.plain).disabled(m.savingChanges || m.stale || m.edgeActive)
-                .confirmationDialog("本机指纹解锁",isPresented:$touchOptions,titleVisibility:.visible){
-                    Button(m.touchEnabled ? "重新验证并设置":"开启并验证 Touch ID"){m.authenticateVault(enroll:true)}
-                    if m.touchEnabled {Button("关闭并移除本机凭据",role:.destructive){m.disableTouch()}}
-                    Button("取消",role:.cancel){}
-                }message:{Text("仅在这台 Mac 上保存当前库的加密主密码。这台 Mac 当前用户已录入的指纹均可解锁。请保留主密码。")}
+                if m.offersPIN{
+                    PINSettingsButton(m:m).buttonStyle(.plain)
+                }else{
+                    Button{touchOptions=true}label:{
+                        HStack(spacing:4){Image(systemName:"touchid");Text(m.touchEnabled ? "Touch ID 已开":"开启 Touch ID")}.fixedSize()
+                    }.buttonStyle(.plain).disabled(m.savingChanges || m.stale || m.edgeActive)
+                    .confirmationDialog("本机指纹解锁",isPresented:$touchOptions,titleVisibility:.visible){
+                        Button(m.touchEnabled ? "重新验证并设置":"开启并验证 Touch ID"){m.authenticateVault(enroll:true)}
+                        if m.touchEnabled {Button("关闭并移除本机凭据",role:.destructive){m.disableTouch()}}
+                        Button("取消",role:.cancel){}
+                    }message:{Text("仅在这台 Mac 上保存当前库的加密主密码。这台 Mac 当前用户已录入的指纹均可解锁。请保留主密码。")}
+                }
                 Spacer(minLength:0)
                 Circle().fill(m.bridgeOnline ? Color.green:Color.secondary).frame(width:6,height:6)
                 Text(m.bridgeOnline ? "Edge 就绪":"Edge 离线")

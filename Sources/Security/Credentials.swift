@@ -9,6 +9,12 @@ struct CredentialField:Codable,Equatable {
         let pattern="^[A-Z][A-Z0-9_]{0,63}_(HOST|PORT|URL|ENDPOINT|REGION|PROJECT|NAMESPACE|MODEL|VERSION)$"
         return name.range(of:pattern,options:.regularExpression)==name.startIndex..<name.endIndex
     }
+    var validForCLI:Bool{
+        let n=name
+        let pattern="^[A-Z][A-Z0-9_]{0,63}_(KEY|TOKEN|SECRET|PASSWORD|ID|AK|SK)$"
+        return (settingName || n.range(of:pattern,options:.regularExpression)==n.startIndex..<n.endIndex) &&
+              !["DYLD_","LD_","BASH_","ZSH_","SSH_","GIT_","PYTHON","NODE_","RUBY","PERL"].contains(where:{n.hasPrefix($0)})
+    }
     var review:String {visibleSetting ? name+" = "+value:name}
 }
 struct Credential:Codable,Equatable {
@@ -96,10 +102,7 @@ struct Credential:Codable,Equatable {
         for field in items(row){
             guard valid(field.value),field.value.utf8.count<=65536 else{return "请检查凭据值，不能包含引用、空值或过长内容。"}
             if single || custom{
-                let n=field.name
-                let pattern="^[A-Z][A-Z0-9_]{0,63}_(KEY|TOKEN|SECRET|PASSWORD|ID|AK|SK)$"
-                guard (field.settingName || n.range(of:pattern,options:.regularExpression)==n.startIndex..<n.endIndex),
-                      !["DYLD_","LD_","BASH_","ZSH_","SSH_","GIT_","PYTHON","NODE_","RUBY","PERL"].contains(where:{n.hasPrefix($0)}) else{return "命令行变量须为大写凭据名称，如 SERVICE_KEY、SERVICE_TOKEN，普通配置请用「添加配置变量」。不能注入系统控制变量。"}
+                guard field.validForCLI else{return "命令行变量须为大写凭据名称，如 SERVICE_KEY、SERVICE_TOKEN，普通配置请用「添加配置变量」。不能注入系统控制变量。"}
             }
         }
         return nil

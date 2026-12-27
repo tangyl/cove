@@ -75,13 +75,20 @@ extension Library {
     }
     func approveAction(_ reason:String)async->Bool {
         guard opened,!busy,!edgeActive,!quitWaiting,draft==nil else{return false}
-        let token=session
+        refreshLid()
+        let token=session,revision=authRevision
         let ctx=LAContext();ctx.localizedFallbackTitle=""
         edgeActive=true;edgeContext=ctx
         defer{ctx.invalidate();if session==token{edgeActive=false;edgeContext=nil}}
+        if offersPIN {
+            let request=TouchRequest(title:"验证本机 PIN",symbol:approvalIcon,subject:reason,
+                notice:"仅用于当前操作。")
+            let result=await reviewWithTouch(request)
+            return result == .once && currentAuth(revision) && session==token && opened && !busy && draft==nil
+        }
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:nil),ctx.biometryType == .touchID,
               (try? await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,localizedReason:reason))==true,
-              session==token,opened,!busy,draft==nil else{return false}
+              currentAuth(revision),session==token,opened,!busy,draft==nil else{return false}
         return true
     }
     func connect(_ row:Row)async{
@@ -93,7 +100,7 @@ extension Library {
             guard (try? s.command(user)) != nil else{problem="请检查 SSH 用户名、地址和端口。";return}
             if !s.keyID.isEmpty {
                 guard let found=rows.first(where:{$0.id==s.keyID && $0.kind=="SSH 密钥" && !$0.bin && !$0.expired}),
-                      let rule=found.tool,rule.issue(found,others:rows)==nil,let info=KeyInfo(found.secret) else{problem="请在关联的 SSH 密钥中开启并配置 ssh-agent 授权。";return}
+                      let rule=found.tool,rule.issue(found,others:rows)==nil,let info=found.sshInfo else{problem="请在关联的 SSH 密钥中开启并配置 ssh-agent 授权。";return}
                 key=found;publicLine=info.publicLine
             }
         }

@@ -55,17 +55,32 @@ struct CovePreferences:View {
                     Picker("复制后清除剪贴板",selection:$clipboard){ForEach(CoveDefaults.clipOptions,id:\.self){Text("\($0) 秒").tag($0)}}
                     Text("锁屏、睡眠或切换用户时始终锁库。仅清除 Cove 最近复制且未被替换的内容。").font(.callout).foregroundStyle(.secondary)
                 }
-                Section("Touch ID"){
-                    Toggle("打开主窗口时自动提示指纹解锁",isOn:$prompt)
-                    if m.opened {
-                        HStack{
-                            Text(m.touchEnabled ? "当前库已开启":"当前库未开启")
-                            Spacer()
-                            Button(m.touchEnabled ? "重新验证":"开启并验证"){m.authenticateVault(enroll:true)}
-                            if m.touchEnabled{Button("关闭…"){confirmRemoval=true}}
-                        }.disabled(!active || m.stale)
-                        Text("仅在此 Mac 保存加密的解锁凭据。请保留主密码。").font(.callout).foregroundStyle(.secondary)
-                    }else{Text("解锁后可管理当前库的 Touch ID。").foregroundStyle(.secondary)}
+                if m.supportsPIN {
+                    Section(m.requiresLid ? "合盖 PIN":"本机 PIN"){
+                        if m.opened {
+                            HStack{
+                                Text(m.pinSession == nil ? "当前库未启用":m.usingPIN ? "当前可用":"已设置 · 合盖外接屏幕时可用")
+                                Spacer()
+                                PINSettingsButton(m:m)
+                            }
+                            Text(m.requiresLid ? "每次启动先解锁一次。仅合盖使用外接屏幕时可用 PIN，开盖恢复指纹验证。":"每次启动先用主密码。随后可用 PIN 解锁和审批，连续输错 5 次后暂停。设置仅保存在本机。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }else{Text("使用主密码解锁后可管理 PIN。").foregroundStyle(.secondary)}
+                    }
+                }
+                if m.requiresLid {
+                    Section("Touch ID"){
+                        Toggle("打开主窗口时自动提示指纹解锁",isOn:$prompt)
+                        if m.opened {
+                            HStack{
+                                Text(m.touchEnabled ? "当前库已开启":"当前库未开启")
+                                Spacer()
+                                Button(m.touchEnabled ? "重新验证":"开启并验证"){m.authenticateVault(enroll:true)}
+                                if m.touchEnabled{Button("关闭…"){confirmRemoval=true}}
+                            }.disabled(!active || m.stale)
+                            Text("仅在此 Mac 保存加密的解锁凭据。请保留主密码。").font(.callout).foregroundStyle(.secondary)
+                        }else{Text("解锁后可管理当前库的 Touch ID。").foregroundStyle(.secondary)}
+                    }
                 }
             }.tabItem{Label("安全",systemImage:"lock.shield")}
             Form{
@@ -90,7 +105,7 @@ struct CovePreferences:View {
             }.tabItem{Label("同步与备份",systemImage:"icloud")}
             Form{
                 Section("文件与命令行"){
-                    Toggle("命令行向普通包新增文件也需要 Touch ID",isOn:$approveImports)
+                    Toggle("命令行向普通包新增文件也需要 "+m.authName,isOn:$approveImports)
                     Text("覆盖、导出和访问受保护包的内容仍需逐次验证。预览不会写入文件。").font(.callout).foregroundStyle(.secondary)
                     LabeledContent("单个文件 / 每批导入",value:"8 MiB / 16 MiB")
                 }

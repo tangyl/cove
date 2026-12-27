@@ -41,7 +41,7 @@ import CryptoKit
     }
 }
 extension Library {
-    var savingChanges:Bool {saveRun != nil}
+    var savingChanges:Bool {saveRun != nil || browserWrite != nil}
     func stageChanges(_ run:SaveRun,_ changes:[Mutation])->Bool{
         do{try run.stage(changes);return true}
         catch{problem="无法写入本机加密日志，本次操作未提交。请检查磁盘空间和本机恢复库。";return false}
@@ -82,6 +82,19 @@ extension Library {
                 if entry.star {entry.tags.append("Favorite")}
             }else if op=="edit" {
                 guard groups.contains(where:{$0.id==entry.group}),!entry.title.isEmpty,!entry.bin else{return reject("请检查分组和标题。")}
+                if entry.kind=="SSH 密钥"{
+                    guard let line=entry.publicIdentity else{return reject("请导入或生成匹配的 SSH 密钥对。")}
+                    entry.sshPublicKey=line
+                }else{entry.sshPublicKey=nil}
+                if let current,current.kind=="SSH 密钥",!usingSSHKey(current.id).isEmpty,
+                   current.sshInfo?.publicLine != entry.sshInfo?.publicLine || entry.kind != current.kind {
+                    return reject("该密钥已关联服务器。请新建密钥，再逐台切换关联。")
+                }
+                if let id=entry.server?.keyID,!id.isEmpty{
+                    guard entry.isServer,entry.server?.terminal==true,entry.secret.isEmpty,
+                          rows.contains(where:{$0.id==id && !$0.bin && !$0.expired && $0.sshInfo != nil})
+                    else{return reject("请重新选择可用的 SSH 密钥。")}
+                }
                 if entry.kind=="API Key",let config=entry.credential {
                     if let issue=config.issue(entry,forRun:false){return reject(issue)}
                     if config.cloud,let old=current,old.api.provider==config.provider {

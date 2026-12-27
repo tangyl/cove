@@ -5,6 +5,7 @@ struct Row: Codable, Identifiable, Equatable {
     var credential:Credential?
     var tool:ToolRule? = nil
     var server:ServerInfo?
+    var sshPublicKey:String?
     var isolated:Bool?
     var guarded:Bool?
     var pinned:Bool?

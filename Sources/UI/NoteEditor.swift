@@ -35,7 +35,7 @@ struct NoteEditor:View {
             }
             HStack{
                 Toggle("置顶",isOn:Binding(get:{row.pinned==true},set:{row.pinned=$0}))
-                Toggle("查看时验证 Touch ID",isOn:Binding(get:{row.guarded==true},set:{row.guarded=$0}))
+                Toggle("查看时进行本机验证",isOn:Binding(get:{row.guarded==true},set:{row.guarded=$0}))
                 Spacer()
                 Picker("",selection:$preview){Text("Markdown").tag(false);Text("预览").tag(true)}.pickerStyle(.segmented).frame(width:180)
             }

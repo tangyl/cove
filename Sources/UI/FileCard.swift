@@ -29,7 +29,7 @@ struct PackageDrop:View {
     }
 }
 // Keep the directory index local to the visible detail, including for
-// Touch ID protected packages. Search edits reuse the existing sort order.
+// Protected packages. Search edits reuse the existing sort order.
 private final class DirectoryViewCache{
     private var last:PackageIndex?
     private var files:[FileInfo]?
@@ -172,7 +172,7 @@ struct FileCard:View {
                     }label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).fixedSize()
                 }
             }
-            Text("拖动图标到 Finder 可导出明文副本。请核对目标位置并使用 Touch ID。").font(.caption).foregroundStyle(.secondary)
+            Text("拖动图标到 Finder 可导出明文副本。请核对目标位置并完成本机验证。").font(.caption).foregroundStyle(.secondary)
         }.disabled(!m.packageReady).padding(.vertical,16)
         .onChange(of:flat){_,value in if value{current=""}}
         .onChange(of:index.dirs){_,dirs in if !dirs.contains(current){current=""}}

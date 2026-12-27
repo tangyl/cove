@@ -78,7 +78,7 @@ struct FillPicker:View {
                     Text(verbatim:vault).font(.system(size:11.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
-                Label("已验证",systemImage:"touchid").font(.system(size:12,weight:.medium)).foregroundStyle(accent)
+                Label("已验证",systemImage:"checkmark.shield").font(.system(size:12,weight:.medium)).foregroundStyle(accent)
             }.padding(.bottom,17)
             HStack(alignment:.firstTextBaseline,spacing:8){
                 Image(systemName:"lock.fill").font(.system(size:12)).foregroundStyle(accent)
@@ -122,32 +122,5 @@ struct FillPicker:View {
             }.padding(.top,15)
         }.padding(.horizontal,22).padding(.vertical,19).frame(width:460)
             .background(Color(nsColor:.windowBackgroundColor))
-    }
-}
-
-@MainActor final class FillPanel:NSPanel {
-    override func cancelOperation(_ sender:Any?){if NSApp.modalWindow===self{NSApp.abortModal()}}
-    func present(origin:String,vault:String,options:[FillOption])->String?{
-        guard !options.isEmpty else{return nil}
-        var answer:String?
-        let picker=FillPicker(origin:origin,vault:vault,options:options){[weak self] id in
-            guard let self,NSApp.modalWindow===self else{return}
-            answer=id
-            NSApp.stopModal(withCode:id==nil ? .cancel:.OK)
-        }
-        title="Cove · 填充登录信息";titleVisibility = .hidden;titlebarAppearsTransparent=true
-        isReleasedWhenClosed=false;sharingType = .none
-        let host=NSHostingView(rootView:picker.ignoresSafeArea().fixedSize())
-        host.sizingOptions=[.preferredContentSize,.minSize,.maxSize]
-        contentView=host
-        setContentSize(host.fittingSize)
-        center()
-        let deadline=Timer(timeInterval:90,repeats:false){[weak self] _ in
-            Task{@MainActor in self?.cancelOperation(nil)}
-        }
-        RunLoop.main.add(deadline,forMode:.modalPanel)
-        defer{deadline.invalidate();orderOut(nil);contentView=nil}
-        NSApp.activate(ignoringOtherApps:true)
-        return NSApp.runModal(for:self) == .OK ? answer:nil
     }
 }

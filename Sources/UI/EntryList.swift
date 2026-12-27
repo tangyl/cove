@@ -133,8 +133,8 @@ struct Browser:View {
         if let s=r.server,m.scope=="server",m.byMachine{return s.transport+" · "+String(s.port)+" · "+s.environment+(r.label==s.address ? "":" · "+r.label)}
         if let s=r.server{return s.transport+" · "+s.endpoint+" · "+m.account(r)}
         if r.isolated==true{return "已隔离 · 文件包信息异常"}
-        if r.isFile{return r.guarded==true ? "Touch ID · 文件包":r.packageSummary}
-        if r.isNote{return r.protectedNote ? "Touch ID · 加密笔记":"加密笔记"}
+        if r.isFile{return r.guarded==true ? "受保护 · 文件包":r.packageSummary}
+        if r.isNote{return r.protectedNote ? "受保护 · 加密笔记":"加密笔记"}
         if m.scope=="account"{return r.host.isEmpty ? r.url:r.host}
         if m.scope=="domain"{return [m.account(r),r.host].filter{!$0.isEmpty}.joined(separator:" · ")}
         if r.kind=="API Key"{return [r.api.serviceName,r.api.environment,r.tool?.alias ?? r.api.account].filter{!$0.isEmpty}.joined(separator:" · ")}

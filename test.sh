@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source Scripts/common.sh
 
-suites=(store workspace queue features credentials approvals parsers exec edge files backups merge touch recycle performance worker)
+suites=(store workspace queue features keys import-ssh credentials approvals locked parsers exec edge files backups merge touch pin recycle menu performance worker)
 usage() {
     echo 'Usage: ./test.sh [all | SUITE ... | performance --window]'
     echo "Suites: ${suites[*]}"
@@ -38,18 +38,18 @@ run_swift() {
     local flags=(-j 4 -D TESTING)
     local sources=("${core_sources[@]}")
     case "$name" in
-        QuitTests|WindowTests) sources+=("${app_sources[@]}") ;;
+        QuitTests|WindowTests|MenuTests) sources+=("${app_sources[@]}") ;;
     esac
     case "$name" in
         PerformanceTests|WindowTests|WorkspaceTests) flags+=(-O) ;;
     esac
     swiftc "${flags[@]}" "${sources[@]}" "Tests/Swift/$name.swift" -o "$binary"
     case "$name" in
-        ApprovalTests|BackupTests|BridgeTests|ExecTests|FileTests)
+        KeyTests|ApprovalTests|LockedTests|BrowserFillTests|BrowserSaveTests|BackupTests|BridgeTests|ExecTests|FileTests)
             codesign -fs - --options runtime "$binary" ;;
     esac
     case "$name" in
-        BridgeTests|PerformanceTests|WindowTests) "$binary" ;;
+        BridgeTests|PerformanceTests|WindowTests|MenuTests) "$binary" ;;
         QuitTests)
             "$binary" "$dir" "$worker"
             "$binary" "$dir" "$worker" verify ;;
@@ -64,18 +64,25 @@ for suite in "$@"; do
         workspace)   run_swift WorkspaceTests ;;
         queue)       run_swift QueueTests ;;
         features)    run_swift FeaturesTests ;;
+        keys)        run_swift KeyTests ;;
+        import-ssh)  run_swift ImportTests ;;
         credentials) run_swift CredentialTests ;;
         parsers)     run_swift ParserTests ;;
         approvals)   run_swift ApprovalTests ;;
+        locked)      run_swift LockedTests ;;
         exec)        run_swift ExecTests ;;
         files)       run_swift FileTests ;;
         backups)     run_swift BackupTests ;;
         merge)       run_swift MergeTests ;;
         touch)       run_swift TouchTests ;;
+        pin)         run_swift PINTests ;;
+        menu)        run_swift MenuTests ;;
         edge)
             "$node_bin" Tests/Edge/EdgeTests.cjs
             "$node_bin" Tests/Edge/SaveTests.cjs
             run_swift BridgeTests
+            run_swift BrowserFillTests
+            run_swift BrowserSaveTests
             run_swift SessionTests ;;
         recycle)
             run_swift RecycleTests

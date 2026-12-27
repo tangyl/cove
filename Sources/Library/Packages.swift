@@ -45,7 +45,7 @@ extension Library {
         if let peer{try PipeIO.send(["review":action,"decision":"TEST deny"],peer)}
         throw PackageError.denied
         #else
-        if let peer{try PipeIO.send(["review":action,"decision":"请在 Cove 核对并使用 Touch ID"],peer)}
+        if let peer{try PipeIO.send(["review":action,"decision":"请在 Cove 核对并使用 "+authName],peer)}
         edgeActive=true
         let allowed:Bool
         if biometric{

@@ -36,6 +36,7 @@ extension Library{
         var lines=["Cove "+version+" · CLI 已连接","密码库    "+(opened ? "已解锁":"已锁定")]
         lines+=["全局快捷键  "+(hotkeyOK ? "已注册":"未注册，可在应用内使用 ⌘K"),
                 "本机读写组件  "+(FileManager.default.isExecutableFile(atPath:"/opt/homebrew/bin/node") && workerURL != nil ? "已找到":"未找到")]
+        lines.append("菜单栏    "+(hasStatusMenu ? "已就绪":"不可用")+(reviewPanel == nil ? "":" · 1 项待审批"))
         guard opened else{return (lines+["解锁后可检查同步、本机授权、程序绑定与 SSH Agent。"]).joined(separator:"\n")}
         let token=session,cache=listCache
         let rules=rows.compactMap{!$0.bin && $0.kind=="API Key" ? $0.tool:nil}

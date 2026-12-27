@@ -2,7 +2,7 @@
 
 Cove 是一款 macOS 本地密码管理器。它使用 KeePass 的 KDBX 文件保存网站登录、服务器账号、SSH 密钥、API Key、加密笔记和文件包。主库可以放在本地或 iCloud Drive。
 
-[下载 4.8.6 免费版](https://github.com/tangyl/cove/releases/tag/v4.8.6) · [通用版构建说明](Distribution/README.md) · [MPL-2.0](LICENSE)
+[下载 4.10.1 免费版](https://github.com/tangyl/cove/releases/tag/v4.10.1) · [通用版构建说明](Distribution/README.md) · [MPL-2.0](LICENSE)
 
 提供 macOS 13、14 和 15 及以上版本的通用安装包，支持 Apple 芯片和 Intel。每个安装包都含 Edge 扩展。应用未经 Apple 公证，使用前请阅读发布说明并备份密码库。
 
@@ -14,6 +14,22 @@ Cove 是一款 macOS 本地密码管理器。它使用 KeePass 的 KDBX 文件�
 - **同步与恢复**　查看 KDBX 差异，处理冲突和恢复副本。加密草稿、保存日志与审批记录保存在本机。
 
 [使用指南](docs/Cove使用指南.md) · [4.7 测试记录](docs/Cove-4.7-验证记录.md) · [快速搜索](docs/Cove-4.8.2-Quick.png) · [本机恢复](docs/Cove-4.7-Recovery.png)
+
+## 4.10.1 更新
+
+带 Touch ID 的 MacBook 可以在「设置 → 安全 → 合盖 PIN」提前设置 PIN。每次启动 Cove 先完整解锁一次，之后合盖并使用外接屏幕时可用 PIN 解锁和审批，开盖恢复原来的验证方式。
+
+没有 Touch ID 的 Mac 可以在「设置 → 安全」为当前库[设置本机 PIN](docs/Cove使用指南.md#在没有-touch-id-的-mac-上设置-pin)。每次启动 Cove 后先用主密码解锁一次，之后可用 PIN 解锁和审批。PIN 不随 iCloud 同步。
+
+在「密码库 → 导入本机 SSH 密钥对…」中核对并导入 `~/.ssh` 下的同名密钥对。兼容 OpenSSH 与未加口令的 PKCS#1 RSA PEM 私钥。按公钥指纹去重，保留源文件，默认关闭代理授权。
+
+使用 `cove create api-key --title "工作令牌" --env DEMO_TOKEN` 或 `cove create ssh-key` 在 Cove 中新建条目。密钥值只在本机窗口填写，别名和调用程序需手动授权。可以导入 OpenSSH 密钥对、生成 Ed25519、复制公钥，并查看关联的 SSH 或 SFTP 账号。详见[使用指南](docs/Cove使用指南.md#从终端发起新建)。
+
+主库锁定时，Edge 可以用 Touch ID 或已启用的 PIN 单次填充、保存或更新网站登录。写入前还会在小窗核对网址和账号。唯一精确匹配直接填入，多个账号或泛域名在小窗确认。填充和保存确认不会调出主窗口。
+
+Cove 运行时常驻 macOS 菜单栏。关闭主窗口会锁库，按 ⌘Q 退出。命令首次请求审批时会弹窗，切走后收进波浪图标，点击带 ❶ 的图标或按 ⇧⌘空格可找回。右键点击图标始终打开菜单。
+
+主窗口锁定时，可在独立授权窗口中用 Touch ID 或已启用的 PIN 解锁本次 CLI 请求，核对账号和目标后点击「允许这一次」。Cove 需要保持运行。
 
 ## 代码导航
 

@@ -133,9 +133,10 @@ extension Tools {
     static func reviewedReply(_ socket:FileHandle)throws->Msg{
         let initial=try PipeIO.read(socket,limit:65536)
         if let review=initial["review"]{
-            // Only the CLI waiting for an approval needs a longer receive
-            // timeout. Browser sockets and incoming handshakes stay unchanged.
-            var tv=timeval(tv_sec:Int(TouchRequest.timeout)+60,tv_usec:0)
+            // Only a signed server waiting on a CLI approval can request an
+            // indefinite wait. EOF still ends the read if the app exits.
+            let seconds=initial["wait"]=="caller" ? 0:Int(TouchRequest.timeout)+60
+            var tv=timeval(tv_sec:seconds,tv_usec:0)
             guard setsockopt(socket.fileDescriptor,SOL_SOCKET,SO_RCVTIMEO,&tv,socklen_t(MemoryLayout.size(ofValue:tv)))==0 else{throw LinkError.closed}
             FileHandle.standardError.write(Data(("Cove · \(initial["decision"] ?? "等待本机批准")\n"+review+"\n").utf8))
             return try PipeIO.read(socket,limit:65536)

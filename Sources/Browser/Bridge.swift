@@ -12,7 +12,9 @@ extension Library {
     }
     func popupAccounts(_ origin:String,offset:String?=nil)->Msg {
         guard !paused(.browser) else{return ["error":"授权中心已暂停 Edge 访问。"]}
-        guard opened,httpsOrigin(origin)==origin else{return ["error":"请先解锁 Cove，再刷新列表。"]}
+        guard opened,httpsOrigin(origin)==origin else{
+            return ["error":canReviewLocked ? "可用 "+authName+" 填充一次。查看列表需解锁。":"请先解锁 Cove，再刷新列表。"]
+        }
         guard !busy,!stale,!quitWaiting,!savingChanges,let start=Int(offset ?? "0"),start>=0 else{return ["error":"请等待保存或刷新完成。"]}
         let matches=websiteRows(origin)
         guard start<=matches.count else{return ["error":"列表已变化，请刷新。"]}
@@ -72,7 +74,9 @@ extension Library {
                         return
                     }
                     if origin=="ping"{
-                        try? PipeIO.send(["status":"ok","backend":"KDBX","state":self.opened ? self.busy || self.savingChanges || self.stale ? "busy":"ready":"locked"],handle)
+                        let locked=self.canReviewLocked && !self.paused(.browser) ? (self.usingPIN ? "pin":"touch"):"locked"
+                        let state=self.opened ? (self.busy || self.savingChanges || self.stale ? "busy":"ready"):locked
+                        try? PipeIO.send(["status":"ok","backend":"KDBX","state":state],handle)
                         return
                     }
                     guard origin.count<270,httpsOrigin(origin)==origin else{return}
@@ -102,17 +106,20 @@ extension Library {
     }
     func handleEdge(_ origin:String,_ prepare:Bool,_ handle:FileHandle,submission:BrowserSubmission?=nil)async{
         func fail(_ text:String){try? PipeIO.send(["error":text],handle)}
+        guard httpsOrigin(origin)==origin else{return fail("请核对 HTTPS 网址。")}
         guard opened else{
-            NSApp.activate(ignoringOtherApps:true)
-            NSApp.windows.first{$0.canBecomeMain}?.makeKeyAndOrderFront(nil)
-            return fail("请先解锁 Cove，再重试。")
+            guard !paused(.browser) else{return fail("授权中心已暂停 Edge 访问。")}
+            guard browserInFront else{return fail("请回到原来的 Edge 页面重新发起。")}
+            await lockedBrowser(origin,handle,prepare:prepare,submission:submission)
+            return
         }
-        guard !managingApprovals,!managingBackups,!showWorkspace,!duplicatesOpen,mergeInput==nil,!quitWaiting,httpsOrigin(origin)==origin,!busy,!savingChanges,!selecting,!edgeActive,!stale,draft==nil,!addingGroup,let file,let bytes else{return fail("请在 Cove 完成编辑或刷新数据库。")}
-        let token=session
+        guard !managingApprovals,!managingBackups,!showWorkspace,!duplicatesOpen,mergeInput==nil,!quitWaiting,!busy,!savingChanges,!selecting,!edgeActive,!stale,draft==nil,!addingGroup,let file,let bytes else{return fail("请在 Cove 完成编辑或刷新数据库。")}
+        refreshLid()
+        let token=session,revision=authRevision
         edgeActive=true
-        defer{if session==token{edgeActive=false;edgeDialog=nil;edgeContext=nil}}
+        defer{if session==token{edgeContext?.invalidate();edgeActive=false;edgeContext=nil}}
         func valid()->Bool{
-            opened && session==token && edgeActive && !stale && !busy && !savingChanges &&
+            opened && session==token && currentAuth(revision) && edgeActive && !stale && !busy && !savingChanges &&
             !managingApprovals && !managingBackups && !showWorkspace && !duplicatesOpen &&
             mergeInput==nil && !quitWaiting && !selecting && draft==nil && !addingGroup &&
             self.bytes==bytes && self.file==file
@@ -128,11 +135,16 @@ extension Library {
         var eventRow:String?,result=AuditResult.denied,action=prepare ? "准备登录信息":"申请填充"
         defer{audit(.browser,result,action,rowID:eventRow,label:origin,source:"Microsoft Edge",token:token)}
         if paused(.browser){result = .blocked;return fail("授权中心已暂停 Edge 访问。")}
+        guard browserInFront else{result = .blocked;return fail("请回到原来的 Edge 页面重新发起。")}
         let expectedDirect=prepare ? nil:FillOption.directID(FillOption.options(rows,all:rows,origin:origin))
         func auth()async->Bool{
+            let action=prepare ? "创建或更新密码":(expectedDirect==nil ? "选择登录账号":"验证后直接填充登录信息")
+            if offersPIN{
+                do{_=try await browserPIN(origin,handle,reason:action,current:valid);return true}
+                catch{return false}
+            }
             let ctx=LAContext();ctx.localizedFallbackTitle="";edgeContext=ctx
             guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:nil),ctx.biometryType == .touchID else{return false}
-            let action=prepare ? "创建或更新密码":(expectedDirect==nil ? "选择登录账号":"验证后直接填充登录信息")
             return (try? await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,localizedReason:"Cove · "+action+" · "+origin)) == true
         }
         let changed="操作已取消或密码库已变更，请重新发起。"
@@ -147,31 +159,14 @@ extension Library {
                   reply?["origin"]==origin,reply?["action"]=="confirm",
                   valid(),!paused(.browser) else{return fail(changed)}
         }
-        guard await auth() else{return fail("Touch ID 未通过或已取消。")}
-        guard await fresh() else{return fail(changed)}
+        guard await auth() else{return fail(offersPIN && !usingPIN ? PINIssue.unavailable.message:authName+" 未通过或已取消。")}
+        guard await fresh(),browserInFront else{return fail(changed)}
         let candidates=rows.filter{BrowserPolicy.matches($0,origin,prepare:prepare)}
-        func ask(_ title:String,_ info:String,_ view:NSView?,_ action:String)->Bool{
-            guard valid() else{return false}
-            let alert=NSAlert()
-            alert.messageText=title
-            alert.informativeText=origin+"\n"+file.lastPathComponent+"\n\n"+info
-            alert.accessoryView=view
-            alert.addButton(withTitle:"取消");alert.addButton(withTitle:action)
-            alert.window.sharingType = .none
-            edgeDialog=alert
-            NSApp.activate(ignoringOtherApps:true)
-            let ok=alert.runModal() == .alertSecondButtonReturn
-            edgeDialog=nil
-            return ok && valid()
-        }
-        func chooser(_ list:[Row])->NSPopUpButton{
-            let menu=NSPopUpButton(frame:.init(x:0,y:0,width:360,height:28))
-            for (j,r) in list.enumerated(){
-                let badge=BrowserPolicy.exact(r,origin) ? "":("泛域名 · "+(r.loginDomains?.match(String(origin.dropFirst(8))) ?? "")+" · ")
-                let display=badge+Caller.safe(BrowserPolicy.account(r,rows) ?? "")+" · "+Caller.safe(r.label)
-                menu.addItem(withTitle:"\(j+1). "+display.replacingOccurrences(of:"\n",with:" "))
-            }
-            return menu
+        func ask(_ title:String,_ info:String,_ view:NSView?,_ action:String)async->Bool{
+            guard valid(),browserInFront,!paused(.browser) else{return false}
+            let ok=await browserPrompt(title,origin:origin,vault:Caller.safe(file.lastPathComponent),
+                                       info:info,view:view,action:action,connection:handle)
+            return ok && valid() && browserInFront && !paused(.browser)
         }
         if !prepare {
             let options=FillOption.options(candidates,all:rows,origin:origin)
@@ -181,14 +176,11 @@ extension Library {
                 guard FillOption.directID(options)==expectedDirect else{return fail(changed)}
                 picked=expectedDirect
             }else{
-                let picker=FillPanel(contentRect:.zero,styleMask:[.titled,.fullSizeContentView],backing:.buffered,defer:false)
-                fillPanel=picker
-                let selection=picker.present(origin:origin,vault:Caller.safe(file.lastPathComponent),options:options)
-                if fillPanel===picker{fillPanel=nil}
+                let selection=await pickLogin(origin,file,options,connection:handle)
                 guard let selection,options.contains(where:{$0.id==selection}),await fresh() else{return fail(changed)}
                 picked=selection
             }
-            guard let row=rows.first(where:{$0.id==picked}),candidates.contains(row),
+            guard browserInFront,LocalLink.waiting(handle),let row=rows.first(where:{$0.id==picked}),candidates.contains(row),
                   BrowserPolicy.matches(row,origin),expectedDirect==nil || BrowserPolicy.exact(row,origin),
                   let s=BrowserPolicy.source(row,rows),!s.secret.isEmpty,let user=BrowserPolicy.account(row,rows) else{return fail(changed)}
             eventRow=row.id
@@ -197,34 +189,9 @@ extension Library {
             catch{result = .failed}
             return
         }
-        let user: String
-        let secret: String
-        if let submission {
-            secret=submission.password
-            if submission.account.isEmpty {
-                let field=NSTextField(frame:.init(x:0,y:0,width:350,height:26))
-                field.placeholderString="账号或邮箱"
-                guard ask("补充登录账号","网页没有明确的账号框。请填写本次登录的账号。",field,"继续") else{return fail(changed)}
-                user=field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
-            }else{
-                user=submission.account
-            }
-            guard BrowserSubmission.validAccount(user) else{return fail("请输入有效的登录账号。")}
-        }else{
-            let panel=NSView(frame:.init(x:0,y:0,width:360,height:112))
-            let name=NSTextField(frame:.init(x:0,y:78,width:360,height:26))
-            name.placeholderString="账号或邮箱"
-            let pw=NSSecureTextField(frame:.init(x:0,y:42,width:360,height:26))
-            pw.placeholderString="新密码"
-            let generate=NSButton(checkboxWithTitle:"生成 24 位随机密码",target:nil,action:nil)
-            generate.frame = .init(x:0,y:4,width:350,height:30)
-            for v in [name,pw,generate] as [NSView]{panel.addSubview(v)}
-            guard ask("为网站准备登录信息","只填入当前网页。提交后请再次确认保存。",panel,"填到当前页") else{return fail(changed)}
-            user=name.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
-            let chars=Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%+-_")
-            secret=generate.state == .on ? String((0..<24).map{_ in chars.randomElement()!}):pw.stringValue
-            pw.stringValue=""
-            guard !user.isEmpty,!secret.isEmpty,user.utf8.count<=512,secret.utf8.count<=4096 else{return fail("请填写有效的账号和密码。")}
+        guard let input=await browserInput(origin,submission:submission,ask:ask) else{return fail(changed)}
+        let user=input.account,secret=input.password
+        if submission==nil {
             guard await fresh() else{return fail(changed)}
             do {try PipeIO.send(["origin":origin,"account":user,"password":secret],handle)}catch{result = .failed;return}
             audit(.browser,.done,"交付待保存的登录信息",label:origin,source:"Microsoft Edge",token:token)
@@ -236,8 +203,10 @@ extension Library {
         let matches=BrowserSubmission.matches(rows,origin:origin,account:user)
         var update=Row(group:groups.first?.id ?? "",title:URL(string:origin)?.host ?? origin,user:user,secret:secret,url:origin)
         if !matches.isEmpty {
-            let menu=chooser(matches)
-            if matches.count>1 && !ask("选择要更新的条目","多个登录具有相同账号。",menu,"继续"){return fail(changed)}
+            let menu=BrowserSubmission.menu(matches,all:rows)
+            if matches.count>1{
+                guard await ask("选择要更新的条目","多个登录具有相同账号。",menu,"继续") else{return fail(changed)}
+            }
             guard matches.indices.contains(menu.indexOfSelectedItem) else{return fail(changed)}
             let target=matches[menu.indexOfSelectedItem]
             guard let source=BrowserPolicy.source(target,rows) else{return fail("引用无效或已过期，请在 Cove 手动编辑。")}
@@ -251,7 +220,7 @@ extension Library {
         }
         let shared=update.linked || (!update.id.isEmpty && rows.contains{!$0.bin && $0.ref==update.id})
         let prompt="账号 · "+Caller.safe(user)+"\n条目 · "+Caller.safe(update.label)+"\n请确认网站已接受新密码。"+(shared ? "\n此密码被多个系统共用，保存后会一并更新。":"")
-        guard ask(matches.isEmpty ? "保存到 KDBX？":"更新 KDBX 密码？",prompt,nil,"确认保存"),await fresh() else{return fail(changed)}
+        guard await ask(matches.isEmpty ? "保存到 KDBX？":"更新 KDBX 密码？",prompt,nil,"确认保存"),await fresh() else{return fail(changed)}
         let saved=await withCheckedContinuation{continuation in
             perform("edit",row:update){success in continuation.resume(returning:success)}
         }

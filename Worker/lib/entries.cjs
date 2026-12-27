@@ -42,6 +42,7 @@ function loginDomains(e){
 }
 function extra(e){
   const type=val(e,'Cove Type')
+  if(type==='SSH 密钥')return {sshPublicKey:val(e,'Cove SSH Public Key')||undefined}
   if(type==='API Key'){
     const raw=val(e,'Cove Credential')
     const expires=e.times.expires && e.times.expiryTime?Math.floor(e.times.expiryTime.getTime()/1000):undefined

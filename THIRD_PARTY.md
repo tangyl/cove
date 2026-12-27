@@ -1,6 +1,6 @@
 # 第三方组件与授权
 
-Cove 4.8.6 的源代码及发行构建脚本按 [Mozilla Public License 2.0](LICENSE) 提供，第三方文件保留各自的许可证和版权声明。对应源代码可从 https://github.com/tangyl/cove/tree/v4.8.6 下载。安装包的兼容性修改及构建步骤在同一版本的 Distribution 目录中。
+Cove 的源代码及发行构建脚本按 [Mozilla Public License 2.0](LICENSE) 提供，第三方文件保留各自的许可证和版权声明。已发布版本的对应源代码可从 https://github.com/tangyl/cove/tags 下载。安装包的兼容性修改及构建步骤在同一版本的 Distribution 目录中。
 
 ## 域名数据
 

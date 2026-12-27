@@ -28,15 +28,39 @@ struct TouchRequest {
             context.touchIDAuthenticationAllowableReuseDuration=0
         }
     }
-    let request:TouchRequest
+    var submitPIN:((Scan,String)->Void)?
+    @Published var pinChecking=false
+    @Published var pinError=""
+    let initial:TouchRequest
+    let locked:Bool
+    @Published private(set) var request:TouchRequest
+    @Published private(set) var preparing=false
+    @Published private(set) var checkingTarget=false
+    var resetTarget:(()->Void)?
     @Published private(set) var scope=ApprovalScope.once
     @Published private(set) var scan:Scan?=Scan(.once)
     @Published private(set) var paused=false
     private(set) var ended=false
     var finish:((ApprovalScope?)->Void)?
-    init(_ request:TouchRequest){self.request=request}
+    init(_ request:TouchRequest,locked:Bool=false){
+        self.request=request;initial=request;self.locked=locked
+    }
+    func loading(_ attempt:Scan){
+        guard locked,!paused,!ended,scan===attempt else{return}
+        preparing=true
+    }
+    func prepared(_ details:TouchRequest,for attempt:Scan){
+        guard locked,!paused,!ended,preparing,scan===attempt,!details.canRemember else{return}
+        invalidate()
+        request=details;preparing=false;checkingTarget=true
+    }
+    func allowOnce(){
+        guard locked,!ended,!paused,checkingTarget,scope == .once,scan==nil else{return}
+        end(.once)
+    }
 
     private func invalidate(){
+        pinChecking=false;pinError=""
         let previous=scan
         scan=nil
         previous?.context.invalidate()
@@ -47,6 +71,15 @@ struct TouchRequest {
         guard !ended,!paused else{return}
         paused=true
         invalidate()
+        if locked {
+            preparing=false;checkingTarget=false;request=initial
+            resetTarget?()
+        }
+    }
+    func resumeOnce(){
+        guard paused,!ended else{return}
+        select(.once)
+        resume()
     }
     func resume(){
         guard !ended,paused,scope == .once else{return}
@@ -54,18 +87,18 @@ struct TouchRequest {
         scan=Scan(.once)
     }
     func select(_ value:ApprovalScope){
-        guard !ended,request.canRemember,scope != value else{return}
+        guard !locked,!ended,request.canRemember,scope != value else{return}
         invalidate()
         scope=value
         if value == .once && !paused{scan=Scan(.once)}
     }
     func confirm(_ selected:ApprovalScope){
-        guard !ended,request.canRemember,scan==nil,selected==scope,selected != .once else{return}
+        guard !locked,!ended,request.canRemember,scan==nil,selected==scope,selected != .once else{return}
         paused=false
         scan=Scan(selected)
     }
     func complete(_ attempt:Scan,verified:Bool){
-        guard !ended,!paused,attempt===scan,scope==attempt.scope else{return}
+        guard !locked,!ended,!paused,attempt===scan,scope==attempt.scope else{return}
         end(verified ? attempt.scope:nil)
     }
     func cancel(){end(nil)}
@@ -73,6 +106,8 @@ struct TouchRequest {
         guard !ended else{return}
         ended=true
         invalidate()
+        if locked {request=initial;checkingTarget=false;preparing=false;resetTarget=nil}
+        submitPIN=nil
         let callback=finish
         finish=nil
         callback?(result)
@@ -90,9 +125,37 @@ private struct TouchGlyph:NSViewRepresentable {
     func updateNSView(_ view:LAAuthenticationView,context:Context){}
 }
 
+private struct ApprovalPIN:View {
+    @ObservedObject var state:ReviewState
+    let scan:ReviewState.Scan
+    let title:String
+    @State private var input=""
+    @FocusState private var typing:Bool
+    func submit(){
+        guard !state.pinChecking,!input.isEmpty else{return}
+        let value=input
+        input=""
+        state.submitPIN?(scan,value)
+    }
+    var body:some View{
+        HStack(spacing:10){
+            SecureField("输入本机 PIN",text:$input).focused($typing)
+                .textFieldStyle(.roundedBorder).frame(width:155).onSubmit(submit)
+            if state.pinChecking{ProgressView().controlSize(.small)}
+            else if !state.pinError.isEmpty{Text(state.pinError).font(.callout).foregroundStyle(.orange)}
+            Spacer()
+            Button(title,action:submit).buttonStyle(.borderedProminent)
+                .disabled(input.isEmpty || state.pinChecking)
+        }.controlSize(.large)
+        .onAppear{typing=true}
+        .onDisappear{input=""}
+    }
+}
+
 struct TouchReview:View{
     @ObservedObject var state:ReviewState
-    let expires:Date
+    let expires:Date?
+    let later:(()->Void)?
     let attached:(ReviewState.Scan,LAAuthenticationView)->Void
     @State private var more=false
     private var data:TouchRequest{state.request}
@@ -116,10 +179,13 @@ struct TouchReview:View{
                 Text(verbatim:data.subject).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
             }
             Spacer()
-            HStack(spacing:5){
-                Image(systemName:"clock")
-                Text(expires,style:.timer).monospacedDigit().fixedSize()
-            }.font(.callout).foregroundStyle(.secondary).help("剩余授权时间，锁库时提前取消")
+            if let later{Button("稍后处理",action:later).help("收进 Cove 菜单栏，点击波浪图标找回")}
+            if let expires{
+                HStack(spacing:5){
+                    Image(systemName:"clock")
+                    Text(expires,style:.timer).monospacedDigit().fixedSize()
+                }.font(.callout).foregroundStyle(.secondary).help("剩余授权时间，锁库时提前取消")
+            }
             if !data.badge.isEmpty && data.badge != "未分类"{
                 let tint:Color=data.badge=="生产环境" ? .orange:.accentColor
                 Text(verbatim:data.badge).font(.system(size:12,weight:.medium)).foregroundStyle(tint)
@@ -155,7 +221,7 @@ struct TouchReview:View{
     }
     private var footer:some View{
         VStack(alignment:.leading,spacing:11){
-            if data.canRemember{
+            if data.canRemember && !state.locked{
                 Picker("授权范围",selection:Binding(get:{state.scope},set:state.select)){
                     Text("仅这一次").tag(ApprovalScope.once)
                     Text("15 分钟").tag(ApprovalScope.quarter)
@@ -165,15 +231,25 @@ struct TouchReview:View{
                 }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
             }
             HStack(spacing:12){
-                if let scan=state.scan{
+                if state.preparing {
+                    ProgressView().controlSize(.small).frame(width:44,height:44)
+                }else if state.submitPIN != nil,state.scan != nil {
+                    Image(systemName:"number.square").font(.system(size:29)).foregroundStyle(accent)
+                }else if let scan=state.scan{
                     TouchGlyph(scan:scan,attached:attached).id(ObjectIdentifier(scan)).frame(width:44,height:44)
-                        .accessibilityLabel("Touch ID · "+scopeName)
+                        .accessibilityLabel(state.locked ? "Touch ID · 解锁本次请求":"Touch ID · "+scopeName)
                 }
                 VStack(alignment:.leading,spacing:4){
                     if state.paused{
-                        Text("指纹验证已暂停").font(.headline)
+                        Text("验证已暂停").font(.headline)
+                    }else if state.preparing{
+                        Text("正在核对账号和程序…").font(.headline)
+                    }else if state.checkingTarget{
+                        Text("只允许本次调用").font(.headline)
+                    }else if state.locked{
+                        Text(state.submitPIN==nil ? "触碰 Touch ID 解锁本次请求":"使用 PIN 解锁本次请求").font(.headline).foregroundStyle(accent)
                     }else if state.scan != nil{
-                        Text("触碰 Touch ID · "+scopeName).font(.headline).foregroundStyle(accent)
+                        Text((state.submitPIN==nil ? "触碰 Touch ID · ":"PIN · ")+scopeName).font(.headline).foregroundStyle(accent)
                     }
                     Text(state.scope == .once ? data.notice:
                             (state.scope == .permanent ? "以后解锁后相同命令仍可免确认。":"锁库时授权提前失效。")+"输入和文件内容可能变化。")
@@ -183,15 +259,36 @@ struct TouchReview:View{
                 Button("拒绝"){state.cancel()}.keyboardShortcut(.cancelAction)
                 if state.paused && state.scope == .once{
                     Button("继续验证"){state.resume()}.buttonStyle(.borderedProminent)
+                }else if state.checkingTarget{
+                    Button("允许这一次"){state.allowOnce()}.buttonStyle(.borderedProminent)
                 }else if state.scan==nil && state.scope != .once{
                     let selected=state.scope
                     Button(scopeName+"并验证"){state.confirm(selected)}.buttonStyle(.borderedProminent).tint(accent)
                 }
             }.controlSize(.large).frame(minHeight:49)
+            if let scan=state.scan,state.submitPIN != nil,!state.preparing,!state.paused {
+                ApprovalPIN(state:state,scan:scan,title:state.locked ? "解锁并核对":scopeName)
+                    .id(ObjectIdentifier(scan))
+            }
         }.padding(.horizontal,24).padding(.vertical,16)
     }
     var body:some View{
-        VStack(spacing:0){header;content;Divider();footer}
+        VStack(spacing:0){
+            if expires==nil && state.paused {
+                Spacer()
+                Image(systemName:"lock.shield").font(.system(size:34,weight:.medium)).foregroundStyle(Color.accentColor)
+                Text("Cove · 命令等待审批").font(.title2.bold()).padding(.vertical,10)
+                Text("请求已保留，点击后重新核对本次调用。").foregroundStyle(.secondary)
+                HStack(spacing:12){
+                    Button("拒绝"){state.cancel()}.keyboardShortcut(.cancelAction)
+                    if let later{Button("稍后处理",action:later)}
+                    Button("查看请求"){state.resumeOnce()}.buttonStyle(.borderedProminent)
+                }.controlSize(.large).padding(.top,20)
+                Spacer()
+            }else{
+                header;content.id(state.checkingTarget);Divider();footer
+            }
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .background(Color(nsColor:.windowBackgroundColor))
     }
 }

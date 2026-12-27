@@ -11,7 +11,7 @@ if [[ $# -eq 2 && $1 == --app ]]; then app=$2; elif [[ $# != 0 ]]; then die '可
 bin="$app/Contents/MacOS/Cove"
 info="$app/Contents/Info.plist"
 [[ -x "$bin" && -f "$info" ]] || die '找不到 Cove。'
-[[ "$(plutil -extract CFBundleIdentifier raw "$info")" == local.tangyl.CoveTwo && "$(plutil -extract CFBundleShortVersionString raw "$info")" == 4.8.6 ]] || die '请安装配套的 Cove 4.8.6。'
+[[ "$(plutil -extract CFBundleIdentifier raw "$info")" == local.tangyl.CoveTwo && "$(plutil -extract CFBundleShortVersionString raw "$info")" == 4.10.1 ]] || die '请安装配套的 Cove 4.10.1。'
 codesign --verify --strict --deep "$app" || die '应用签名校验失败。'
 support="$HOME/Library/Application Support"
 base="$support/CoveBridge"
@@ -57,7 +57,7 @@ f9b3a0cbd2573da935e5cd7dd0ffa4749d760cfbecd4520d86b507f18c8b382f  Edge/icon.png
 7d2ca6a453cf2bb0b3c37ba711a24c3d03d46892eb5518cf1cad03da8e878ba8  Edge/panel.html
 396179ada84b58955c953e3e1fdc83a2cac5ed80d179c38a3ca74269bd50466f  Edge/panel.js
 dbab80bca72f778e39904bb0621163bb29f968f355a1825646193b64a899c11b  Edge/save.js
-b2148dbf4282d5e582fa35a400cf43f99bcfcba94472ed566127c725c721cecc  Edge/worker.js
+e2580527012e12c41f3456c496a13887bd612248d2d8d4cef796ac03b655bdfb  Edge/worker.js
 HASHES
 ) || die '扩展文件不完整或校验失败，请重新下载。'
 tmp="$(mktemp "$hosts/.cove.XXXXXXXX")"
@@ -77,7 +77,7 @@ changed=1
 mv "$staging/Edge" "$target"
 mv -f "$tmp" "$manifest"
 complete=1
-echo '已安装 Cove 4.8.6 本机助手和扩展文件。'
+echo '已安装 Cove 4.10.1 本机助手和扩展文件。'
 echo '打开 Edge 的 edge://extensions，开启开发人员模式，选择「加载解压缩的扩展」，选取以下文件夹。'
 echo "$target"
 echo '如果已从该目录加载，请点「重新加载」。刷新已打开的网页后生效。'

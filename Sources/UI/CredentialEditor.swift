@@ -3,6 +3,7 @@ import SwiftUI
 struct CredentialEditor:View{
     @Binding var row:Row
     @Binding var c:Credential
+    var fromCLI=false
     @State private var pending:String?
     @State private var confirm=false
     func binding(_ index:Int,_ key:WritableKeyPath<CredentialField,String>)->Binding<String>{
@@ -12,7 +13,7 @@ struct CredentialEditor:View{
     func switchTemplate(_ name:String){
         c=Credential(provider:name,environment:c.environment,account:c.account)
         if let git=c.git{c.fields=git.template}else if c.custom{c.fields=[CredentialField()]}
-        row.secret="";row.user="";row.tool=c.git?.rule
+        row.secret="";row.user="";row.tool=fromCLI ? nil:c.git?.rule
     }
     var body:some View{
         Section("凭据模板"){

@@ -4,6 +4,7 @@ struct RecoveryPanel:View{
     @ObservedObject var m:Library
     @State private var discard:PendingItem?
     @State private var reset=false
+    @State private var master=""
     var body:some View{
         VStack(alignment:.leading,spacing:16){
             HStack{
@@ -20,9 +21,18 @@ struct RecoveryPanel:View{
             if !m.localWarning.isEmpty{
                 Text(m.localWarning).foregroundStyle(.orange)
                 if m.local==nil{
-                    Button("封存旧目录并新建本机恢复库…"){reset=true}.disabled(m.busy || m.stale)
+                    if m.recoveryWithMaster{
+                        SecureField("重建本机恢复库前，请核对当前主密码",text:$master)
+                            .textFieldStyle(.roundedBorder)
+                            .onDisappear{master=""}
+                            .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)){_ in master=""}
+                    }
+                    Button("封存旧目录并新建本机恢复库…"){reset=true}.disabled(m.busy || m.stale || (m.recoveryWithMaster && master.isEmpty))
                         .confirmationDialog("保留旧目录并重新开始？",isPresented:$reset,titleVisibility:.visible){
-                            Button("验证 Touch ID 并封存"){Task{await m.rebuildLocal()}}
+                            Button("验证后封存"){
+                                let value=master;master=""
+                                Task{await m.rebuildLocal(master:value)}
+                            }
                         }message:{Text("旧草稿和恢复记录将保留在单独的本机目录，无法在新列表中打开。若需要找回旧草稿，请先保留旧主密码和目录。主库不变。")}
                 }
             }

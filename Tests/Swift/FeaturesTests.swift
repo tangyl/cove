@@ -32,7 +32,7 @@ import AppKit
         print("PASS SSH/SFTP, IPv6, rejected malformed destinations")
         m.perform("edit",row:Row(group:group,title:"Directory",user:"demo",secret:"test-password"))
         let ldap=m.chosen
-        m.perform("edit",row:Row(group:group,title:"Key",secret:"dummy",kind:"SSH 密钥"))
+        m.perform("edit",row:Row(group:group,title:"Key",secret:try SSHKeyPair.generate().secret,kind:"SSH 密钥"))
         let key=m.chosen
         m.filter("server")
         for transport in ["SSH","SFTP","VNC","RDP","其他"]{

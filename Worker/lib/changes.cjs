@@ -78,6 +78,10 @@ function change(db,r){
         e.times.expiryTime=new Date(c.expires*1000)
       }
     }
+    if(row.kind==='SSH 密钥' && row.sshPublicKey){
+      if(typeof row.sshPublicKey!=='string'||/[\r\n\0]/.test(row.sshPublicKey))throw Error('invalid')
+      set('Cove SSH Public Key',row.sshPublicKey,true)
+    }else if(val(e,'Cove SSH Public Key'))e.fields.delete('Cove SSH Public Key')
     if(row.kind==='服务器'){
       const s=row.server
       if(!s?.address || !Number.isInteger(s.port)||s.port<1||s.port>65535)throw Error('invalid')

@@ -34,6 +34,12 @@ enum LocalLink {
               let d=(info as? [String:Any])?[kSecCodeInfoUnique as String] as? Data,!d.isEmpty else{return nil}
         return d
     }
+    // While the server is waiting for approval the client sends no more
+    // frames. EOF, unexpected input or socket errors must cancel the panel.
+    static func waiting(_ client:FileHandle)->Bool{
+        var byte:UInt8=0
+        return recv(client.fileDescriptor,&byte,1,MSG_PEEK|MSG_DONTWAIT)<0 && errno==EAGAIN
+    }
     static func verify(_ fd:Int32)throws{
         var peer=audit_token_t(),n=socklen_t(MemoryLayout<audit_token_t>.size)
         var uid:uid_t=0,gid:gid_t=0

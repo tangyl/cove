@@ -70,6 +70,9 @@ struct Editor:View {
             if !config.token.isEmpty && (config.expires ?? 0)<=Int(Date().timeIntervalSince1970) && config.token != m.rows.first(where:{$0.id==r.id})?.api.token {
                 m.problem="新令牌请按签发信息填写未来的到期时间。";return
             }
+            if config.custom && m.creation != nil && !config.fields.contains(where:{!$0.visibleSetting && !$0.value.isEmpty}) {
+                m.problem="请在 Cove 填写至少一项密钥。";return
+            }
             if config.single && r.secret.isEmpty {m.problem="请填写密钥。";return}
             if let issue=config.issue(r,forRun:false){m.problem=issue;return}
             if r.title.isEmpty,let alias=r.tool?.alias{r.title=alias}
@@ -108,15 +111,20 @@ struct Editor:View {
         VStack(alignment:.leading,spacing:12){
             if m.draftWarning{Text("本机草稿未写入，请检查磁盘并在锁库前保存。").foregroundStyle(.orange)}
             Text(row.kind=="API Key" ? "API Key 与云凭据":row.id.isEmpty ? "新建条目":"编辑条目").font(.title2.bold())
+            if m.creation != nil {
+                Label("命令行请求 · "+m.creationSource+"    仅在此填写密钥，保存前请核对。",systemImage:"terminal")
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            }
             if row.isNote {NoteEditor(m:m,row:$row)}
             else {
             Form{
                 TextField("标题",text:$row.title)
                 Picker("类型",selection:$row.kind){ForEach((row.id.isEmpty ? ["登录","服务器","API Key","安全笔记","SSH 密钥"]:row.isFile ? ["文件"]:row.isServer ? ["服务器"]:row.kind=="API Key" ? ["API Key"]:["登录","API Key","SSH 密钥"]),id:\.self){Text($0)}}
+                    .disabled(m.creation != nil || (!row.id.isEmpty && m.draft?.kind=="SSH 密钥"))
                 Picker("分组",selection:$row.group){ForEach(m.groups){g in Text(g.name).tag(g.id)}}
                 TextField("标签",text:$tags,prompt:Text("多个标签用逗号分隔"))
                 if row.kind=="API Key" {
-                    CredentialEditor(row:$row,c:$config)
+                    CredentialEditor(row:$row,c:$config,fromCLI:m.creation != nil)
                     ToolEditor(m:m,row:$row,provider:config.provider)
                     TextField("控制台地址",text:$row.url,prompt:Text("可选"))
                 }else if row.isFile {
@@ -128,31 +136,29 @@ struct Editor:View {
                                 Text(r.label+" · "+(r.kind=="登录" || r.isServer ? m.account(r):r.kind)).tag(r.id)
                             }
                         }
-                        Toggle("查看文件包时验证 Touch ID",isOn:Binding(get:{row.guarded==true},set:{row.guarded=$0}))
+                        Toggle("查看文件包时进行本机验证",isOn:Binding(get:{row.guarded==true},set:{row.guarded=$0}))
                         Text("保护范围为 Cove 内的查看操作。其他客户端解锁 KDBX 后仍可读取附件。").font(.caption).foregroundStyle(.secondary)
                     }
+                }else if row.kind=="SSH 密钥" {
+                    SSHKeyEditor(m:m,row:$row,reveal:$reveal)
+                    TextField("用户名",text:$row.user,prompt:Text("可选"))
+                    ToolEditor(m:m,row:$row)
                 }else if row.isServer {
                     ServerEditor(m:m,row:$row,server:$server,auth:$auth,source:$source)
                 }else{
-                TextField(row.kind=="API Key" ? "环境变量":"用户名",text:$row.user,prompt:Text(row.kind=="API Key" ? "例如 SERVICE_API_KEY":"可选"))
+                TextField("用户名",text:$row.user,prompt:Text("可选"))
                 if row.kind != "安全笔记" || !row.secret.isEmpty {
-                    if row.kind=="SSH 密钥" {
-                        if reveal{TextEditor(text:$row.secret).frame(height:100).font(.body.monospaced())}
-                        Button(reveal ? "收起私钥":"编辑多行私钥"){reveal.toggle()}
-                    } else {
-                        LabeledContent(row.kind=="API Key" ? "密钥":"密码"){
-                            if reveal {TextField("",text:$row.secret)}else{SecureField("",text:$row.secret)}
-                            Button{reveal.toggle()}label:{Image(systemName:reveal ? "eye.slash":"eye")}
-                            if row.kind=="登录" {
-                                Button("生成"){let chars=Array("abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%+-_");row.secret=String((0..<24).map{_ in chars.randomElement()!})}
-                            }
+                    LabeledContent("密码"){
+                        if reveal {TextField("",text:$row.secret)}else{SecureField("",text:$row.secret)}
+                        Button{reveal.toggle()}label:{Image(systemName:reveal ? "eye.slash":"eye")}
+                        if row.kind=="登录" {
+                            Button("生成"){let chars=Array("abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%+-_");row.secret=String((0..<24).map{_ in chars.randomElement()!})}
                         }
                     }
                     if !row.ref.isEmpty {
                         Text("密码来源 · "+(m.rows.first{$0.id==row.ref}?.label ?? "无法找到")+"。替换密码会解除引用。").foregroundStyle(.orange)
                     }
                 }
-                if row.kind=="SSH 密钥" || row.kind=="API Key" {ToolEditor(m:m,row:$row)}
                 TextField(row.kind=="登录" ? "网址":"地址",text:$row.url,prompt:Text("https://"))
                 if row.kind=="登录" {
                     SecureField("动态验证码",text:$row.otp,prompt:Text("可选 · Base32 或 otpauth://"))
@@ -195,6 +201,9 @@ struct Editor:View {
             if old=="API Key" || row.kind=="API Key" {
                 config=Credential();row.user="";row.secret="";row.links=[];urls="";row.url="";row.otp=""
             }
+            if old=="SSH 密钥" || row.kind=="SSH 密钥" {
+                row.secret="";row.sshPublicKey=nil;row.links=[];urls="";row.url="";row.otp=""
+            }
             if row.isServer || row.isNote {row.secret="";row.links=[];urls="";row.url="";row.otp=""}
         }
         .onAppear{
@@ -202,7 +211,7 @@ struct Editor:View {
             excluded=row.loginDomains?.exclude.joined(separator:"\n") ?? ""
             if row.kind=="API Key"{config=row.api}
             if let data=row.server{server=data}
-            if !server.keyID.isEmpty {auth="SSH 密钥"}
+            if row.server?.keyID.isEmpty==false {auth="SSH 密钥"}
             else if row.isServer && !row.ref.isEmpty {auth="关联账号";source=row.ref}
             tags=row.tags.filter{$0 != "Favorite"}.joined(separator:", ");urls=row.links.joined(separator:"\n")
             if let s=m.resuming{

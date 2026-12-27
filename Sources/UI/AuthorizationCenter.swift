@@ -65,7 +65,7 @@ private struct ProgramStatus:View{
                     Button("核对并重新绑定…"){confirming=true}
                         .disabled(!m.canMerge || m.stale || !m.approvalError.isEmpty || !m.approvalsLoaded)
                         .confirmationDialog("信任更新后的程序？",isPresented:$confirming,titleVisibility:.visible){
-                            Button("验证 Touch ID 并更新"){
+                            Button("验证后更新"){
                                 Task{await m.rebind(row,to:proposed)}
                             }
                         }message:{Text("请先核对程序来源和签名。更新会写入主库，并使原绑定的已记住授权失效。")}
@@ -97,7 +97,7 @@ struct ApprovalPanel:View{
         case .command:return "暂停会阻止 exec、run 和对应别名的新调用。已启动的程序继续运行。"
         case .browser:return "精确网址唯一匹配时验证后直填。泛域名始终确认。暂停后 Edge 无法请求账号、填充或保存。"
         case .agent:return "每次加载限时 5 分钟。锁库和暂停加载都不会移除已在系统代理中的密钥。"
-        case .files:return "每次导出请核对目标后触碰 Touch ID。暂停会阻止从界面、Finder 拖出和命令行导出，仍可导入。"
+        case .files:return "每次导出请核对目标并完成本机验证。暂停会阻止从界面、Finder 拖出和命令行导出，仍可导入。"
         case .control:return "本机当前库最近 \(ApprovalBook.historyLimit) 条。命令已脱敏。批准交付后，外部执行结果需另行核对。"
         }
     }
@@ -348,7 +348,7 @@ struct ApprovalPanel:View{
                 let sites=([row.url]+row.links).compactMap(httpsOrigin)
                 if !sites.isEmpty{Text("精确  "+sites.joined(separator:"  ")).foregroundStyle(.secondary)}
             case .files:
-                Text(row.isolated==true ? "已隔离":row.guarded==true ? "查看和导出均需验证":"导出时验证 Touch ID").foregroundStyle(.secondary)
+                Text(row.isolated==true ? "已隔离":row.guarded==true ? "查看和导出均需验证":"导出时进行本机验证").foregroundStyle(.secondary)
             case .agent:
                 if let key=KeyInfo(row.secret){
                     Text(key.fingerprint).font(.caption.monospaced()).textSelection(.enabled)

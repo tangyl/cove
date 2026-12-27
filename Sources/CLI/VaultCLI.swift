@@ -1,7 +1,7 @@
 import AppKit
 
 enum VaultCLI {
-    static let commands=["ls","tree","status","auth","cp","doctor","search"]
+    static let commands=["ls","tree","status","auth","cp","doctor","search","create"]
     static let copyUsage="""
     cove cp [-rn] [--dry-run] <本地路径> cove://包名[/路径]
     cove cp [-rn] [--dry-run] cove://包名[/路径] <本地路径>
@@ -10,6 +10,7 @@ enum VaultCLI {
     """
     static func usage(_ name:String)->String{
         switch name{
+        case "create":return EntryRequest.help
         case "cp":return copyUsage
         case "auth":return "cove auth list\ncove auth revoke <授权 UUID>\ncove auth revoke --temporary"
         case "doctor":return "cove doctor  检查连接、同步、授权与程序绑定"
@@ -21,6 +22,7 @@ enum VaultCLI {
     static func query(_ command:String,_ args:[String])throws->Msg {
         var q=["origin":"cove-cli","action":command]
         switch command{
+        case "create":return try EntryRequest.query(args)
         case "ls","tree":
             guard args.isEmpty || (args.count==1 && args[0].hasPrefix("cove://")) else{throw PackageError.path}
             q["path"]=args.first ?? "cove://"
@@ -127,6 +129,12 @@ extension Library {
     func cliRequest(_ q:Msg,_ h:FileHandle)async{
         let command=q["action"] ?? ""
         if command=="search" || command=="doctor"{await developerRequest(q,h);return}
+        if command=="create"{
+            guard let caller=Caller(h),LocalLink.waiting(h) else{return}
+            do{try PipeIO.send(["status":try requestEditor(q,caller:caller)],h)}
+            catch{try? PipeIO.send(["error":"无法新建，请核对参数、密码库、命令行暂停设置及是否正在编辑。"],h)}
+            return
+        }
         if command=="status"{
             let saving=savingChanges || pendingNote != nil || mergeWriting
             let state=opened ? "已解锁":"已锁定"
@@ -149,7 +157,7 @@ extension Library {
                 if path=="cove://" {
                     let packages=rows.filter{$0.isFile && !$0.bin}.sorted{$0.title.localizedStandardCompare($1.title) == .orderedAscending}
                     for row in packages {
-                        let suffix=row.isolated==true ? "  [已隔离]":row.guarded==true ? "  [Touch ID]":""
+                        let suffix=row.isolated==true ? "  [已隔离]":row.guarded==true ? "  ["+authName+"]":""
                         lines.append(Caller.safe(row.title)+"  cove://@"+row.id+suffix)
                         if tree && suffix.isEmpty{lines += try PackageIndex(row).listing("",tree:true)}
                     }

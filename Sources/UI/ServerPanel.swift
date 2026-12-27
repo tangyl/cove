@@ -20,7 +20,7 @@ struct ServerPanel:View {
                 CopyButton(m:m,field:"主机地址",value:s.address)
                 Spacer()
                 if s.transport != "其他"{
-                    Button{Task{await m.connect(r)}}label:{Label("连接",systemImage:"touchid")}
+                    Button{Task{await m.connect(r)}}label:{Label("连接",systemImage:m.approvalIcon)}
                         .buttonStyle(.borderedProminent).disabled(r.expired || !s.valid || m.savingChanges || m.stale)
                 }
             }
@@ -28,6 +28,12 @@ struct ServerPanel:View {
                 let id=s.keyID.isEmpty ? r.ref:s.keyID
                 if let item=m.activeRow(id){
                     Button((s.keyID.isEmpty ? "密码来源 · ":"SSH 密钥 · ")+item.label){m.filter("all");m.chosen=id}.buttonStyle(.link)
+                    if !s.keyID.isEmpty {
+                        if let info=item.sshInfo {
+                            Text(info.fingerprint).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                            if item.tool==nil {Text("连接前请在密钥条目中开启 ssh-agent 授权。").font(.caption).foregroundStyle(.orange)}
+                        }else{Text("请检查关联的 SSH 密钥对。").foregroundStyle(.orange)}
+                    }
                 }else{Text("关联凭据不可用").foregroundStyle(.orange)}
             }
             Divider()

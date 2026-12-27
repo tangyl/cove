@@ -42,29 +42,25 @@ struct ToolEditor:View {
             }
         }
     }
-    func importKey(){
-        guard let url=select(false) else{return}
-        do {
-            let info=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
-            guard info.isRegularFile==true,(info.fileSize ?? 131072)<131072 else{throw Failure.invalid}
-            let value=try String(contentsOf:url,encoding:.utf8)
-            guard KeyInfo(value) != nil else{throw Failure.invalid}
-            row.secret=value
-            if row.title.isEmpty{row.title=url.lastPathComponent}
-            m.problem=""
-        }catch{m.problem="请选择单个 OpenSSH 格式的私钥文件。"}
+    func defaultRule()->ToolRule{
+        if let request=m.creation,request.kind==row.kind,
+           let rule=request.suggestion(for:row.kind=="SSH 密钥" ? "单密钥":provider){return rule}
+        if provider=="阿里云"{return ToolRule(allowExec:true,automaticAliyun:true)}
+        return GitService(rawValue:provider)?.rule ?? ToolRule()
     }
     var body:some View{
         Section{
-            if row.kind=="SSH 密钥"{
-                Button("从文件选择 OpenSSH 私钥…",action:importKey)
-                if let k=KeyInfo(row.secret){Text(k.fingerprint).font(.caption.monospaced()).textSelection(.enabled)}
+            if let request=m.creation,row.tool==nil,request.kind==row.kind,
+               let suggestion=request.suggestion(for:row.kind=="SSH 密钥" ? "单密钥":provider){
+                let labels=[suggestion.alias.isEmpty ? nil:"别名 "+suggestion.alias,request.program.map{"程序 "+$0}].compactMap{$0}
+                Label("命令行建议 · "+labels.joined(separator:"  ·  "),systemImage:"terminal").font(.callout)
+                Text("尚未授权。开启后请核对程序来源和别名。").font(.caption).foregroundStyle(.secondary)
             }
             Text("保存后，密钥会随当前 KDBX 数据库同步。").font(.caption).foregroundStyle(.secondary)
-            Toggle(row.kind=="SSH 密钥" ? "允许限时加载到 ssh-agent":"允许命令行调用",isOn:Binding(get:{row.tool != nil},set:{row.tool=$0 ? (provider=="阿里云" ? ToolRule(allowExec:true,automaticAliyun:true):GitService(rawValue:provider)?.rule ?? ToolRule()):nil}))
+            Toggle(row.kind=="SSH 密钥" ? "允许限时加载到 ssh-agent":"允许命令行调用",isOn:Binding(get:{row.tool != nil},set:{row.tool=$0 ? defaultRule():nil}))
             if let rule=Binding($row.tool) {
                 TextField("调用别名",text:rule.alias,prompt:Text("例如 work-dev"))
-                Text("默认使用 cove 加别名调用，不创建同名文件。exec、run、agent 为内置命令。").font(.caption).foregroundStyle(.secondary)
+                Text("默认使用 cove 加别名调用，不创建同名文件。create、exec、run、agent 为内置命令。").font(.caption).foregroundStyle(.secondary)
                 if row.kind=="API Key"{
                     LabeledContent("项目目录"){
                         Text(rule.wrappedValue.project.isEmpty ? "调用时确认":rule.wrappedValue.project).lineLimit(1).truncationMode(.middle)
@@ -78,7 +74,7 @@ struct ToolEditor:View {
                     Toggle("允许 cove exec 传入参数并显示终端输出",isOn:Binding(get:{rule.wrappedValue.allowExec==true},set:{rule.wrappedValue.allowExec=$0}))
                     Text(rule.wrappedValue.allowExec==true ? "首次调用时核对完整参数。程序及其子进程可读取密钥，输出会直接显示。请绑定可信 CLI，避免绑定 Shell 或解释器。":"cove run 只运行已绑定的程序，不传入参数，不回显输出。").font(.caption).foregroundStyle(.secondary)
                 }else{
-                    Text("每次均需 Touch ID 和确认。加载后 5 分钟内，能访问此代理的程序都可请求签名。").font(.caption).foregroundStyle(.secondary)
+                    Text("每次均需本机验证和确认。加载后 5 分钟内，能访问此代理的程序都可请求签名。").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

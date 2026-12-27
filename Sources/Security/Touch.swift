@@ -60,12 +60,13 @@ struct TouchStore {
 extension Library {
     // Arm on main window presentation only. Locking recreates Gate within the same window.
     func windowPresented(){
-        pendingWindowUnlock = CoveDefaults.promptOnLaunch && touchEnabled && file != nil && !opened && !creating && !busy
+        refreshLid()
+        pendingWindowUnlock = CoveDefaults.promptOnLaunch && reviewPanel==nil && touchUnlockReady && !lid.down && file != nil && !opened && !creating && !busy
     }
     func takeWindowUnlock(foreground:Bool)->Bool{
         guard foreground,pendingWindowUnlock,!savingChanges else{return false}
         pendingWindowUnlock=false
-        return touchEnabled && file != nil && !opened && !creating && !busy &&
+        return touchUnlockReady && !lid.down && file != nil && !opened && !creating && !busy &&
             !quitWaiting && !edgeActive && vaultContext == nil
     }
     func updateTouch(){
@@ -80,7 +81,7 @@ extension Library {
     func authenticateVault(enroll:Bool){
         pendingWindowUnlock=false
         guard let file,!creating,!busy,!savingChanges,!edgeActive,!quitWaiting,
-              opened==enroll, enroll ? (!stale && !password.isEmpty) : touchEnabled else{return}
+              opened==enroll, enroll ? (!stale && !password.isEmpty) : touchUnlockReady else{return}
         let ctx=LAContext()
         ctx.localizedFallbackTitle=""
         ctx.localizedReason=enroll ? "为当前 Cove 密码库开启指纹解锁":"解锁当前 Cove 密码库"
