@@ -87,18 +87,25 @@ struct CovePreferences:View {
                 Section("当前密码库"){
                     if m.opened,let file=m.file{
                         let archive=VaultBackups(root:m.backupDirectory,file:file)
+                        LabeledContent("密码库格式",value:"KDBX "+m.format)
                         LabeledContent("同步状态",value:m.cloud)
+                        if m.replica != nil{
+                            LabeledContent("打开方式",value:"本机优先 · 后台同步")
+                        }
+                        if !m.unlockReport.isEmpty {
+                            Text(m.unlockReport).font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        }
                         LabeledContent("已用容量",value:VaultBackups.size(m.bytes?.count ?? 0)+" / 64 MiB")
                         LabeledContent("自动整理备份",value:archive.automatic ? "已开启":"已关闭")
                         HStack{
                             Button("检查同步"){m.refreshCloud(manual:true)}.disabled(!active)
                             Spacer()
-                            Button("管理备份与恢复…"){panel(true)}.disabled(!active)
+                            Button("格式升级与备份…"){panel(true)}.disabled(!active)
                         }
                     }else{Text("请先解锁密码库。")}
                 }
                 Section("本机备份"){
-                    Text("在「同步与恢复」中可预览保留策略、演练恢复、管理自动整理。手动备份、冲突原件和恢复副本始终单独保留。").foregroundStyle(.secondary)
+                    Text("在「同步与恢复」中可升级 KDBX 格式、演练恢复和管理备份。升级与回滚前的原件不参与自动整理。").foregroundStyle(.secondary)
                     Button("打开备份目录"){NSWorkspace.shared.open(m.backupDirectory)}
                         .disabled(!FileManager.default.fileExists(atPath:m.backupDirectory.path))
                 }
@@ -115,7 +122,8 @@ struct CovePreferences:View {
                         Spacer()
                         Button("授权中心…"){panel(false)}.disabled(!active)
                     }
-                    Text("cove status\ncove ls\ncove cp --help\ncove auth list").font(.body.monospaced()).textSelection(.enabled)
+                    ToolInstructions()
+                    Text("cove --help   ·   cove --guide   ·   cove auth list").font(.callout.monospaced()).textSelection(.enabled)
                 }
             }.tabItem{Label("文件与 CLI",systemImage:"terminal")}
         }.formStyle(.grouped).frame(width:540,height:466)

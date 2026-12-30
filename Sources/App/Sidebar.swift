@@ -47,6 +47,7 @@ struct Sidebar:View {
                     nav("link","关联账号","link",counts.linked)
                     nav("server","服务器","server.rack",counts.kinds["服务器",default:0])
                     nav("ssh","SSH 密钥","terminal",counts.kinds["SSH 密钥",default:0])
+                    nav("kube","Kubernetes","hexagon",counts.kinds["Kubernetes",default:0])
                     nav("api","API Key 与云凭据","key",counts.kinds["API Key",default:0])
                     nav("files","文件包","folder",counts.kinds["文件",default:0])
                     nav("notes","加密笔记","note.text",counts.kinds["安全笔记",default:0])

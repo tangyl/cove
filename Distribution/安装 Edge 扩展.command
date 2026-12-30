@@ -11,7 +11,7 @@ if [[ $# -eq 2 && $1 == --app ]]; then app=$2; elif [[ $# != 0 ]]; then die '可
 bin="$app/Contents/MacOS/Cove"
 info="$app/Contents/Info.plist"
 [[ -x "$bin" && -f "$info" ]] || die '找不到 Cove。'
-[[ "$(plutil -extract CFBundleIdentifier raw "$info")" == local.tangyl.CoveTwo && "$(plutil -extract CFBundleShortVersionString raw "$info")" == 4.10.1 ]] || die '请安装配套的 Cove 4.10.1。'
+[[ "$(plutil -extract CFBundleIdentifier raw "$info")" == local.tangyl.CoveTwo && "$(plutil -extract CFBundleShortVersionString raw "$info")" == 4.13.0 ]] || die '请安装配套的 Cove 4.13.0。'
 codesign --verify --strict --deep "$app" || die '应用签名校验失败。'
 support="$HOME/Library/Application Support"
 base="$support/CoveBridge"
@@ -77,7 +77,7 @@ changed=1
 mv "$staging/Edge" "$target"
 mv -f "$tmp" "$manifest"
 complete=1
-echo '已安装 Cove 4.10.1 本机助手和扩展文件。'
+echo '已安装 Cove 4.13.0 本机助手和扩展文件。'
 echo '打开 Edge 的 edge://extensions，开启开发人员模式，选择「加载解压缩的扩展」，选取以下文件夹。'
 echo "$target"
 echo '如果已从该目录加载，请点「重新加载」。刷新已打开的网页后生效。'

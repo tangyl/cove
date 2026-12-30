@@ -65,7 +65,7 @@ extension Library {
         guard session==token else{throw PackageError.denied}
         edgeActive=false;edgeDialog=nil
         guard allowed,packageReady,self.file==file,bytes==snapshot,peer.flatMap(Caller.init)==caller,
-              (try? Store.read(file))==snapshot else{throw PackageError.denied}
+              (try? Store.working(file,replica))==snapshot else{throw PackageError.denied}
         #endif
     }
     @discardableResult func addPackage(_ urls:[URL],row:Row?,title:String,prefix:String,folder:Bool,peer:FileHandle?,skip:Bool=false,preview:Bool=false)async throws->String{
@@ -170,8 +170,9 @@ extension Library {
         let req=Request(op:member==nil ? "exportPackage":"exportFile",password:password,blob:snapshot,name:member?.name,ids:[row.id])
         busy=true;progress="正在校验附件…";problem=""
         defer{if session==token{busy=false}}
+        let copy=replica
         let contents=try await Task.detached(priority:.userInitiated){
-            guard try Store.read(file)==snapshot else{throw Failure.conflict}
+            guard try Store.working(file,copy)==snapshot else{throw Failure.conflict}
             let result=try Store.run(req,worker:worker)
             if let member,let data=result.attachment{return [member.id:data]}
             guard let all=result.contents else{throw Failure.verify}

@@ -30,23 +30,30 @@ extension Library {
 
     private func reviewLockedTool(_ query:Msg,connection:FileHandle,announced:Bool)async throws->(Process,Bool)? {
         refreshLid()
+        guard replicaReady else{throw BindingIssue(syncRestriction)}
         guard canReviewLocked,let file,let worker=workerURL,let input=LockedRequest(query),
               let caller=Caller(connection),NSApp.modalWindow==nil else{
             throw BindingIssue("请先在 Cove 解锁并开启"+authName+"，或完成当前操作后重试。")
+        }
+        if input.alias=="kubectl",input.words.first != "kubectl" || KubeInvocation(Array(input.words.dropFirst()))==nil{
+            throw BindingIssue(KubeInvocation.hint)
         }
         try LocalLink.verify(connection.fileDescriptor)
         let token=session,revision=authRevision,store=touchStore
         let panel=ReviewPanel(contentRect:.zero,styleMask:[.titled,.fullSizeContentView],backing:.buffered,defer:false)
         func current()->Bool{
-            guard session==token,currentAuth(revision),reviewPanel===panel,edgeActive,!opened,!quitWaiting,!busy,
+            guard replicaReady,session==token,currentAuth(revision),reviewPanel===panel,edgeActive,!opened,!quitWaiting,!busy,
                   !creating,!savingChanges,!mergeWriting,self.file==file,quickUnlockReady,
                   !Task.isCancelled,Caller(connection)==caller else{return false}
             return LocalLink.waiting(connection)
         }
         if !announced {
             try PipeIO.send(["wait":"caller","review":"用户  "+caller.description+"\n请求  "+input.alias+" · 参数仅在本机窗口显示\n目录  "+Caller.safe(input.cwd),
-                "decision":"在授权窗口用 "+authName+" 解锁，核对后仅允许这一次"],connection)
+                "decision":offersPIN ? "请在 Cove 输入 PIN 并核对目标":"请在 Cove 核对命令，触碰 Touch ID 即允许这一次"],connection)
         }
+        let snapshot=try await Task.detached(priority:.userInitiated){try LockedSnapshot(input,file:file)}.value
+        guard canReviewLocked,session==token,self.file==file,currentAuth(revision),
+              Caller(connection)==caller,LocalLink.waiting(connection),!Task.isCancelled else{throw Failure.conflict}
         edgeActive=true;pendingWindowUnlock=false;reviewPanel=panel
         var target:LockedOperation?
         var failureMessage="未批准或本次验证已取消。"
@@ -57,7 +64,7 @@ extension Library {
             if reviewPanel===panel{reviewPanel=nil}
             if session==token{edgeActive=false}
         }
-        let scope=await panel.present(input.preview(caller),seconds:nil,menuBar:hasStatusMenu,startParked:announced,pin:reviewPIN,unlock:{state,attempt,pinPassword in
+        let scope=await panel.present(input.preview(caller,file:file),seconds:nil,menuBar:hasStatusMenu,startParked:announced,pin:reviewPIN,unlock:{state,attempt,pinPassword in
             guard current(),state.scan===attempt else{return nil}
             let context=attempt.context
             do{
@@ -73,7 +80,7 @@ extension Library {
                 guard current(),state.scan===attempt else{return nil}
                 state.loading(attempt)
                 let work=Task.detached(priority:.userInitiated){
-                    try LockedOperation.prepare(input,caller:caller,file:file,worker:worker,password:pw)
+                    try LockedOperation.prepare(input,caller:caller,file:file,worker:worker,password:pw,snapshot:snapshot)
                 }
                 let operation=try await withTaskCancellationHandler{
                     try await work.value

@@ -14,6 +14,8 @@ struct TouchRequest {
     var fields=[Field](),extra=[Field]()
     var details="",notice="",warning=""
     var canRemember=false
+    // Opt in only for the signed, one-shot tool review, never a general unlock.
+    var touchApprovesCommand=false
 }
 
 /// Every change of scope destroys the in-flight context. An async response
@@ -36,6 +38,16 @@ struct TouchRequest {
     @Published private(set) var request:TouchRequest
     @Published private(set) var preparing=false
     @Published private(set) var checkingTarget=false
+    @Published private(set) var inspectFirst=false
+    var offersDirectTouch:Bool {locked && initial.touchApprovesCommand && submitPIN==nil}
+    var directTouch:Bool {offersDirectTouch && !inspectFirst}
+    func setInspectFirst(_ value:Bool){
+        guard offersDirectTouch,!ended,!paused,!preparing,!checkingTarget,scan != nil,inspectFirst != value else{return}
+        // Changing what the finger authorizes must retire the old LAContext.
+        invalidate()
+        inspectFirst=value
+        scan=Scan(.once)
+    }
     var resetTarget:(()->Void)?
     @Published private(set) var scope=ApprovalScope.once
     @Published private(set) var scan:Scan?=Scan(.once)
@@ -50,7 +62,9 @@ struct TouchRequest {
         preparing=true
     }
     func prepared(_ details:TouchRequest,for attempt:Scan){
-        guard locked,!paused,!ended,preparing,scan===attempt,!details.canRemember else{return}
+        guard locked,!paused,!ended,preparing,scan===attempt,scope == .once,
+              attempt.scope == .once,!details.canRemember else{return}
+        if directTouch {end(.once);return}
         invalidate()
         request=details;preparing=false;checkingTarget=true
     }
@@ -230,6 +244,10 @@ struct TouchReview:View{
                     Text("始终允许").tag(ApprovalScope.permanent)
                 }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
             }
+            if state.offersDirectTouch && !state.checkingTarget && !state.preparing && !state.paused{
+                Toggle("先核对目标",isOn:Binding(get:{state.inspectFirst},set:state.setInspectFirst))
+                    .toggleStyle(.checkbox).help("指纹验证后先显示账号和目标，点击「允许这一次」才执行。")
+            }
             HStack(spacing:12){
                 if state.preparing {
                     ProgressView().controlSize(.small).frame(width:44,height:44)
@@ -237,7 +255,7 @@ struct TouchReview:View{
                     Image(systemName:"number.square").font(.system(size:29)).foregroundStyle(accent)
                 }else if let scan=state.scan{
                     TouchGlyph(scan:scan,attached:attached).id(ObjectIdentifier(scan)).frame(width:44,height:44)
-                        .accessibilityLabel(state.locked ? "Touch ID · 解锁本次请求":"Touch ID · "+scopeName)
+                        .accessibilityLabel(state.locked && !state.directTouch ? "Touch ID · 解锁本次请求":"Touch ID · "+scopeName)
                 }
                 VStack(alignment:.leading,spacing:4){
                     if state.paused{
@@ -246,12 +264,14 @@ struct TouchReview:View{
                         Text("正在核对账号和程序…").font(.headline)
                     }else if state.checkingTarget{
                         Text("只允许本次调用").font(.headline)
+                    }else if state.directTouch{
+                        Text("触碰 Touch ID 即允许这一次").font(.headline).foregroundStyle(accent)
                     }else if state.locked{
                         Text(state.submitPIN==nil ? "触碰 Touch ID 解锁本次请求":"使用 PIN 解锁本次请求").font(.headline).foregroundStyle(accent)
                     }else if state.scan != nil{
                         Text((state.submitPIN==nil ? "触碰 Touch ID · ":"PIN · ")+scopeName).font(.headline).foregroundStyle(accent)
                     }
-                    Text(state.scope == .once ? data.notice:
+                    Text(state.locked && !state.checkingTarget && !state.directTouch ? "验证后先显示账号和目标，确认后才执行。" : state.scope == .once ? data.notice:
                             (state.scope == .permanent ? "以后解锁后相同命令仍可免确认。":"锁库时授权提前失效。")+"输入和文件内容可能变化。")
                         .fixedSize(horizontal:false,vertical:true).font(.callout).foregroundStyle(.secondary)
                 }

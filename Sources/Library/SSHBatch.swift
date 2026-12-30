@@ -50,7 +50,7 @@ extension Library {
     /// changes in the directory or vault. One staged batch, one verified save.
     func enqueueSSH(_ plan:SSHBatch,from folder:URL,complete:@escaping(Bool)->Void)throws{
         guard canImportSSH,let file,let worker=workerURL,let bytes,let group=groups.first?.id,
-              !plan.additions.isEmpty,try Store.read(file)==bytes,
+              !plan.additions.isEmpty,try Store.working(file,replica)==bytes,
               try SSHBatch(directory:folder,existing:rows,group:group)==plan else{throw Failure.conflict}
         let run=SaveRun(self,file:file,worker:worker,previous:bytes)
         let changes=plan.additions.map{key in

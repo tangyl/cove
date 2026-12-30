@@ -27,6 +27,7 @@ import LocalAuthenticationEmbeddedUI
     #if TESTING
     // The test target cannot trigger the user's fingerprint sensor.
     var testScan:((ReviewState,ReviewState.Scan)->Void)?
+    var testPrepare=false
     #endif
 
     override var canBecomeKey:Bool{true}
@@ -123,7 +124,8 @@ import LocalAuthenticationEmbeddedUI
         contentView?.layoutSubtreeIfNeeded()
         displayIfNeeded()
         #if TESTING
-        testScan?(state,attempt)
+        if testPrepare,let unlock{prepareTarget(state,attempt,unlock:unlock,password:nil)}
+        else{testScan?(state,attempt)}
         #else
         let ctx=attempt.context
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:nil),ctx.biometryType == .touchID else{
@@ -132,9 +134,8 @@ import LocalAuthenticationEmbeddedUI
             return
         }
         if let unlock {
-            // The biometric-only Secure Enclave operation authenticates with
-            // the embedded view's context. A successful unlock is NOT consent.
-            ctx.localizedReason="解锁本次 Cove 请求，稍后还需要确认"
+            // The live scan is tied to the displayed action and its review mode.
+            ctx.localizedReason=state.directTouch ? "允许 Cove 执行当前命令，仅限这一次":"解锁本次 Cove 请求，核对目标后再确认"
             prepareTarget(state,attempt,unlock:unlock,password:nil)
             return
         }
@@ -157,6 +158,7 @@ import LocalAuthenticationEmbeddedUI
             guard self.foreground else{self.pauseScan();return}
             guard let details,ProcessInfo.processInfo.systemUptime<self.deadline else{state.cancel();return}
             state.prepared(details,for:attempt)
+            guard state.checkingTarget,self.review===state else{return}
             // A pending request can wait indefinitely. Decrypted target
             // details are still short-lived, even in the foreground.
             self.targetExpiry=Task { [weak self,weak state] in

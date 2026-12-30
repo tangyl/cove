@@ -151,6 +151,9 @@ import SwiftUI
             print("Review activation",window.isKeyWindow,NSApp.isActive,window.isVisible,window.isMiniaturized,NSApp.modalWindow != nil)
             preconditionFailure("No foreground review panel")
         }
+        var directPreview=mock
+        directPreview.touchApprovesCommand=true
+        directPreview.canRemember=false
         let pinPrompt=panel()
         let verify:ReviewPanel.VerifyPIN={input in
             guard input=="059271" else{throw PINIssue.denied(4)}
@@ -171,7 +174,7 @@ import SwiftUI
         precondition(authorized == .permanent)
         let one=panel()
         let once=Task{
-            await one.present(mock,seconds:5,pin:verify,unlock:{_,_,password in
+            await one.present(directPreview,seconds:5,pin:verify,unlock:{_,_,password in
                 precondition(password=="test-only")
                 return details
             })
@@ -201,6 +204,18 @@ import SwiftUI
         precondition(interrupted==nil && !clamshell.isVisible && model.touchUnlockReady && model.reviewPIN==nil)
         model.edgeActive=false;model.reviewPanel=nil
         print("PASS reopening cancels the live PIN approval panel and restores Touch ID")
+        let directPanel=panel()
+        var scans=0
+        directPanel.testPrepare=true
+        let direct=await directPanel.present(directPreview,seconds:5,unlock:{state,attempt,password in
+            scans+=1
+            precondition(password==nil && state.directTouch && !state.checkingTarget && state.scope == .once)
+            state.loading(attempt)
+            await delay(60)
+            return details
+        })
+        precondition(direct == .once && scans==1 && !directPanel.isVisible && directPanel.review==nil)
+        print("PASS simulated foreground Touch ID approves one command without a second button")
         if NSApp.isActive{previous?.activate(options:[])}
         exit(0)
     }

@@ -11,6 +11,7 @@ extension Library {
         return exact+wild
     }
     func popupAccounts(_ origin:String,offset:String?=nil)->Msg {
+        guard replicaReady else{return ["error":syncRestriction]}
         guard !paused(.browser) else{return ["error":"授权中心已暂停 Edge 访问。"]}
         guard opened,httpsOrigin(origin)==origin else{
             return ["error":canReviewLocked ? "可用 "+authName+" 填充一次。查看列表需解锁。":"请先解锁 Cove，再刷新列表。"]
@@ -34,6 +35,7 @@ extension Library {
         return ["accounts":String(decoding:data,as:UTF8.self),"total":String(matches.count)]
     }
     func locateWebsite(_ origin:String,edit:Bool,choice:String?=nil)->[String:String] {
+        guard replicaReady else{return ["error":syncRestriction]}
         guard !paused(.browser) else{return ["error":"授权中心已暂停 Edge 访问。"]}
         guard httpsOrigin(origin)==origin,opened else{return ["error":"请先解锁 Cove，再重新定位。"]}
         guard !busy,!savingChanges,!selecting,!edgeActive,!stale,!quitWaiting,draft==nil,!addingGroup,
@@ -62,6 +64,7 @@ extension Library {
         do{
             try LocalLink.start{[weak self] handle in
                 guard let query=try? PipeIO.read(handle,limit:32768),let origin=query["origin"] else{return}
+                if origin=="cove-kube"{KubeTickets.shared.respond(query,handle);return}
                 let signal=DispatchSemaphore(value:0)
                 Task{@MainActor in
                     defer{signal.signal()}
@@ -106,6 +109,7 @@ extension Library {
     }
     func handleEdge(_ origin:String,_ prepare:Bool,_ handle:FileHandle,submission:BrowserSubmission?=nil)async{
         func fail(_ text:String){try? PipeIO.send(["error":text],handle)}
+        guard replicaReady else{return fail(syncRestriction)}
         guard httpsOrigin(origin)==origin else{return fail("请核对 HTTPS 网址。")}
         guard opened else{
             guard !paused(.browser) else{return fail("授权中心已暂停 Edge 访问。")}
@@ -119,15 +123,15 @@ extension Library {
         edgeActive=true
         defer{if session==token{edgeContext?.invalidate();edgeActive=false;edgeContext=nil}}
         func valid()->Bool{
-            opened && session==token && currentAuth(revision) && edgeActive && !stale && !busy && !savingChanges &&
+            replicaReady && opened && session==token && currentAuth(revision) && edgeActive && !stale && !busy && !savingChanges &&
             !managingApprovals && !managingBackups && !showWorkspace && !duplicatesOpen &&
             mergeInput==nil && !quitWaiting && !selecting && draft==nil && !addingGroup &&
             self.bytes==bytes && self.file==file
         }
         func fresh()async->Bool{
             guard valid() else{return false}
-            let same=await Task.detached{(try? Store.read(file))==bytes}.value
-            if !same && session==token{stale=true}
+            let same=await Task.detached{(try? Store.readForAccess(file))==bytes}.value
+            if !same && session==token{if replica != nil{replicaVerified=false}else{stale=true}}
             return same && valid() && !paused(.browser)
         }
         await loadApprovals()

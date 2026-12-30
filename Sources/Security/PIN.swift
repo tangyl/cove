@@ -102,7 +102,7 @@ extension Library {
     var authName:String{offersPIN ? "PIN":"Touch ID"}
     var approvalIcon:String{offersPIN ? "number.square":"touchid"}
     var canManagePIN:Bool{
-        supportsPIN && canMerge && !managingBackups && !managingApprovals && !stale &&
+        supportsPIN && replicaReady && canMerge && !managingBackups && !managingApprovals && !stale &&
         !showWorkspace && !duplicatesOpen && !batchOpen && !hasCloudConflict &&
         !password.isEmpty && local != nil && file != nil && reviewPanel==nil
     }
@@ -118,7 +118,11 @@ extension Library {
     /// A local settings change needs the live vault's master password. An
     /// unattended open window must not offer unlimited guesses at it.
     func verifyPINMaster(_ master:String)throws{
-        guard opened,supportsPIN,!password.isEmpty else{throw PINIssue.unavailable}
+        guard supportsPIN else{throw PINIssue.unavailable}
+        try verifyOpenMaster(master)
+    }
+    func verifyOpenMaster(_ master:String)throws{
+        guard opened,!password.isEmpty else{throw PINIssue.unavailable}
         guard !master.isEmpty,master.utf8.elementsEqual(password.utf8) else{
             masterChecksRemaining-=1
             if masterChecksRemaining==0{

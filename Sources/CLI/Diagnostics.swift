@@ -8,7 +8,7 @@ enum Diagnostics{
         guard !tokens.isEmpty else{return "请提供搜索词"}
         var lines=[String](),count=0
         for row in rows where !row.bin && row.isolated != true{
-            let kind=["登录","API Key","SSH 密钥","服务器","安全笔记","文件"].contains(row.kind) ? row.kind:"条目"
+            let kind=["登录","API Key","SSH 密钥","Kubernetes","服务器","安全笔记","文件"].contains(row.kind) ? row.kind:"条目"
             let alias=row.tool?.alias ?? ""
             let fields=[row.label,kind,row.host,row.server?.address ?? "",alias]+row.tags
             guard tokens.allSatisfy({term in fields.contains{$0.localizedCaseInsensitiveContains(term)}}) else{continue}
@@ -46,6 +46,10 @@ extension Library{
         }.value
         guard token==session,opened,cache===listCache else{return "密码库已变化，请重新运行检查。"}
         let areas=AccessArea.allCases.filter{$0 != .control && paused($0)}.map{$0.rawValue}
+        let kube=rows.filter{!$0.bin && $0.isKube}
+        if !kube.isEmpty{lines.append("Kubernetes  \(kube.count) 个上下文 · \(kube.filter{$0.tool != nil}.count) 个已绑定")}
+        if !unlockReport.isEmpty{lines.append("解锁      "+unlockReport)}
+        if replica != nil{lines.append("本机副本  "+(replicaPending ? "有待同步更改":replicaVerified ? "已核对":"尚未核对"))}
         lines+=["保存      \(pendingWrites) 项待写入 · \(pendingItems.count) 份恢复记录",
                 "同步      "+cloud+(stale ? " · 需核对":""),
                 "本机日志  "+(local != nil && localWarning.isEmpty ? "可用":"需检查"),
@@ -61,7 +65,7 @@ extension Library{
         if q["action"]=="doctor"{
             output=await doctor()
         }else{
-            guard opened,canMerge,!stale,!managingApprovals,!managingBackups,!showWorkspace,!duplicatesOpen,
+            guard replicaReady,opened,canMerge,!stale,!managingApprovals,!managingBackups,!showWorkspace,!duplicatesOpen,
                   !paused(.command),let query=q["query"],!query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
                   query.utf8.count<=512 else{try? PipeIO.send(["error":"请解锁并完成当前操作，确认命令行访问未暂停。"],h);return}
             let cache=listCache,snapshot=rows

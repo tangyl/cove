@@ -18,6 +18,7 @@ struct AWSParser:CommandParser {
         args.matches("sts",["assume-role","assume-role-with-saml","assume-role-with-web-identity",
                             "get-session-token","get-federation-token"]) ||
         args.matches("iam",["create-access-key","create-service-specific-credential","reset-service-specific-credential"]) ||
+        args.matches("eks",["get-token"]) ||
         args.matches("sso",["get-role-credentials"]) ||
         args.matches("ecr",["get-login","get-login-password","get-authorization-token"]) ||
         args.matches("ecr-public",["get-login-password","get-authorization-token"]) ||

@@ -90,14 +90,14 @@ struct ListSummary {
             kinds[row.kind,default:0]+=1
             folders[row.group,default:0]+=1
             names.formUnion(row.tags)
-            if row.kind=="API Key"{
+            if row.kind=="API Key" || row.isKube{
                 if activity.warning(row) != nil{due+=1}
                 if let inactive=activity.inactiveDate(row){
                     let next=Int(ceil(inactive.timeIntervalSince1970))
                     if next>timestamp{nextChange=min(nextChange,next)}
                 }
                 // Wake the reminder UI only when a label can change.
-                for date in [row.credential?.expires,row.credential?.rotate].compactMap({$0}) where date>timestamp {
+                for date in [row.credential?.expires,row.credential?.rotate,row.kube?.starts,row.kube?.expires].compactMap({$0}) where date>timestamp {
                     for offset in [604800,86400,0] where date-offset>timestamp{
                         nextChange=min(nextChange,date-offset)
                     }

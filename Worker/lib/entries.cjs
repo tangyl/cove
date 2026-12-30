@@ -42,6 +42,11 @@ function loginDomains(e){
 }
 function extra(e){
   const type=val(e,'Cove Type')
+  if(type==='Kubernetes'){
+    const raw=val(e,'Cove Kubernetes')
+    // Keep unrecognized data intact. A broken profile must not lock the rest of the vault.
+    return {kubePayload:raw||undefined}
+  }
   if(type==='SSH 密钥')return {sshPublicKey:val(e,'Cove SSH Public Key')||undefined}
   if(type==='API Key'){
     const raw=val(e,'Cove Credential')

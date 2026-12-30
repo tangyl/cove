@@ -61,6 +61,7 @@ extension Library {
         // Do not reveal whether an alias exists while the vault is locked.
         refreshLid()
         if canReviewLocked,ToolRule.validAlias(alias){return ["mode":"locked"]}
+        guard replicaReady else{return ["error":syncRestriction]}
         guard opened,!busy,!savingChanges,!stale,!quitWaiting else{return ["error":"请先解锁 Cove 并等待保存完成。"]}
         let matches=rows.filter{!$0.bin && $0.tool?.alias==alias}
         guard ToolRule.validAlias(alias),matches.count==1,let row=matches.first,let rule=row.tool else{return ["error":"当前库中没有唯一的有效别名。"]}

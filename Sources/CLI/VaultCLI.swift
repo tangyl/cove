@@ -1,7 +1,7 @@
 import AppKit
 
 enum VaultCLI {
-    static let commands=["ls","tree","status","auth","cp","doctor","search","create"]
+    static let commands=["ls","tree","status","auth","cp","doctor","search","create","kube-import"]
     static let copyUsage="""
     cove cp [-rn] [--dry-run] <本地路径> cove://包名[/路径]
     cove cp [-rn] [--dry-run] cove://包名[/路径] <本地路径>
@@ -10,6 +10,7 @@ enum VaultCLI {
     """
     static func usage(_ name:String)->String{
         switch name{
+        case "kube-import":return "cove kubectl import <配置文件>    在 Cove 中核对后导入"
         case "create":return EntryRequest.help
         case "cp":return copyUsage
         case "auth":return "cove auth list\ncove auth revoke <授权 UUID>\ncove auth revoke --temporary"
@@ -22,6 +23,9 @@ enum VaultCLI {
     static func query(_ command:String,_ args:[String])throws->Msg {
         var q=["origin":"cove-cli","action":command]
         switch command{
+        case "kube-import":
+            guard args.count==1,!args[0].isEmpty,Caller.safe(args[0])==args[0] else{throw Failure.invalid}
+            q["file"]=URL(fileURLWithPath:args[0]).standardizedFileURL.path
         case "create":return try EntryRequest.query(args)
         case "ls","tree":
             guard args.isEmpty || (args.count==1 && args[0].hasPrefix("cove://")) else{throw PackageError.path}
@@ -129,6 +133,9 @@ extension Library {
     func cliRequest(_ q:Msg,_ h:FileHandle)async{
         let command=q["action"] ?? ""
         if command=="search" || command=="doctor"{await developerRequest(q,h);return}
+        if command=="kube-import",let path=q["file"],path.hasPrefix("/"),Caller.safe(path)==path{
+            await reviewKubeImport(source:URL(fileURLWithPath:path),connection:h);return
+        }
         if command=="create"{
             guard let caller=Caller(h),LocalLink.waiting(h) else{return}
             do{try PipeIO.send(["status":try requestEditor(q,caller:caller)],h)}
@@ -139,8 +146,12 @@ extension Library {
             let saving=savingChanges || pendingNote != nil || mergeWriting
             let state=opened ? "已解锁":"已锁定"
             let saved=saving ? "保存中 · "+String(pendingWrites)+" 项":!opened ? "—":stale || hasCloudConflict ? "需处理同步变化":!failedEdits.isEmpty || !pendingItems.isEmpty || recoveryURL != nil ? "请检查恢复副本或未保存的编辑":busy ? "处理中":draft != nil ? "正在编辑":"无待保存更改"
-            try? PipeIO.send(["status":"密码库  \(state)\n保存    \(saved)\n同步    "+(opened ? cloud:"锁定时暂停检查")],h)
+            let sync=opened ? cloud:((file.flatMap(VaultReplica.forFile)?.hasPending==true) ? (sendingCiphertext ? "正在同步本机密文":encryptedUpload != nil ? "本机已保存 · 等待 iCloud":"本机有待同步更改 · 解锁后继续"):"锁定时暂停检查")
+            try? PipeIO.send(["status":"密码库  \(state)\n保存    \(saved)\n同步    "+sync],h)
             return
+        }
+        if ["ls","tree","cp"].contains(command),!replicaReady{
+            try? PipeIO.send(["error":syncRestriction],h);return
         }
         if command=="cp"{await copyPackage(q,h);return}
         do{

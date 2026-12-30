@@ -15,7 +15,7 @@ final class LockedFill {
     init(origin:String,file:URL,worker:URL,password:String)throws{
         guard httpsOrigin(origin)==origin else{throw Failure.invalid}
         self.origin=origin;self.file=file
-        let snapshot=try Store.read(file)
+        let snapshot=try Store.readForAccess(file)
         bytes=snapshot
         let rows=try Store.run(Request(op:"open",password:password,blob:snapshot),worker:worker).rows
         try Task.checkCancellation()
@@ -33,7 +33,7 @@ final class LockedFill {
         let disk=ApprovalDisk(file)
         do{
             let book=try disk.load(password:password,worker:worker)
-            guard !disk.needsRecovery,try Store.read(file)==snapshot else{throw Failure.conflict}
+            guard !disk.needsRecovery,try Store.readForAccess(file)==snapshot else{throw Failure.conflict}
             try Task.checkCancellation()
             self.disk=disk;self.book=book
         }catch{disk.finish();throw error}
@@ -58,10 +58,10 @@ final class LockedFill {
         do{
             guard let id=selection ?? FillOption.directID(options),let login=logins[id],
                   let option=options.first(where:{$0.id==id}),valid(),LocalLink.waiting(peer),
-                  try Store.read(file)==bytes else{throw Failure.conflict}
+                  try Store.readForAccess(file)==bytes else{throw Failure.conflict}
             try log(.allowed,"锁定时核准填充 · 待交付",id)
             pending=book.events.first?.id
-            guard valid(),LocalLink.waiting(peer),try Store.read(file)==bytes else{throw Failure.conflict}
+            guard valid(),LocalLink.waiting(peer),try Store.readForAccess(file)==bytes else{throw Failure.conflict}
             try PipeIO.send(["origin":origin,"account":login.account,"password":login.secret],peer)
             book.events.removeAll{$0.id==pending}
             try? log(.done,option.pattern==nil ? "锁定时填充一次 · 精确匹配":"锁定时填充一次 · 泛域名",id)

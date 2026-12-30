@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CryptoKit
 import LocalAuthentication
+import Network
 
 enum CoveDefaults {
     static let lockOptions=[1,3,5,10,15]
@@ -17,7 +18,7 @@ enum CoveDefaults {
     static var promptOnLaunch:Bool{UserDefaults.standard.object(forKey:"promptOnLaunch") as? Bool ?? true}
 }
 @MainActor final class Library:ObservableObject {
-    @Published var file:URL? {didSet{if oldValue != file{pinSession=nil;pinBlocked=false;resetCreation();clearApprovalSession();clearWorkspace()};updateTouch()}}
+    @Published var file:URL? {didSet{if oldValue != file{encryptedUpload=nil;pinSession=nil;pinBlocked=false;resetCreation();clearApprovalSession();clearWorkspace()};updateTouch()}}
     @Published var domainSuggestion:String?
     @Published var touchEnabled=false
     @Published var lid=MacLid.unknown
@@ -58,6 +59,7 @@ enum CoveDefaults {
     @Published var pendingWrites=0
     var pendingNote:Row?
     @Published var approvals=ApprovalBook()
+    var formatWrite:Task<Void,Error>?
     @Published var managingBackups=false
     var centerEditID:String?
     @Published var managingApprovals=false
@@ -110,6 +112,17 @@ enum CoveDefaults {
     @Published var collapsed=Set<String>(){didSet{listCache.resetVisibility()}}
     @Published var marked=Set<String>()
     @Published var progress=""
+    @Published var replica:VaultReplica?
+    @Published var replicaPending=false
+    @Published var replicaVerified=false
+    @Published var replicaConflict=false
+    @Published var unlockReport=""
+    var encryptedUpload:EncryptedUpload?
+    var sendingCiphertext=false,retryUploadAfter:TimeInterval=0
+    var syncRetry=false,mergeDeferred=false
+    var lastVerified:TimeInterval=0
+    let network=NWPathMonitor()
+    var networkAvailable=true
     var checking=false,reloadFailed=false,edgeActive=false
     var fillPanel:FillPanel?
     #if TESTING
@@ -205,6 +218,7 @@ enum CoveDefaults {
     func lock(){
         resetCreation()
         quickOnUnlock=false;dismissQuick?();duplicatesOpen=false;batchOpen=false;cancelLookup()
+        formatWrite?.cancel()
         managingBackups=false
         clearApprovalSession()
         flushNote();clearWorkspace();pendingNote=nil;mergeInput=nil;shortcutErrors=[:];seenVersions=[];hasCloudConflict=false
@@ -218,10 +232,15 @@ enum CoveDefaults {
         edgeDialog=nil;edgeActive=false;checking=false;reloadFailed=false;marked=[];selecting=false
         if let saveRun {saveRun.committed=[]}else{engine?.close()}
         engine=nil;resetList();failedEdits=[];undoTargets=[:];originalFolders=[:];cloud="正在检查"
+        if let replica,replicaPending,!stale,!hasCloudConflict,!replicaConflict,let bytes{
+            encryptedUpload=EncryptedUpload(replica,bytes);retryUploadAfter=0
+        }
+        replica=nil;replicaVerified=false;replicaPending=false;replicaConflict=false;mergeDeferred=false
+        syncRetry=false;lastVerified=0;lastStamp=nil;unlockReport=""
         session=UUID();epoch=UUID();clearClipboard();opened=false;busy=false;rows=[];groups=[];password="";bytes=nil
         draft=nil;addingGroup=false;locatedOrigin=nil;query="";chosen="";scope="all";problem="";toast="";stale=false
     }
-    func perform(_ op:String,pw:String?=nil,row:Row?=nil,name:String?=nil,ids:[String]?=nil,imports:[FileImport]?=nil,pinRevision:UUID?=nil,complete:((Bool)->Void)?=nil){
+    func perform(_ op:String,pw:String?=nil,row:Row?=nil,name:String?=nil,ids:[String]?=nil,imports:[FileImport]?=nil,pinRevision:UUID?=nil,fromCloud:Bool=false,complete:((Bool)->Void)?=nil){
         if !opened && edgeActive {complete?(false);return}
         if ["group","edit","star","restore"].contains(op){
             submit(op,row:row,name:name,complete:complete)
@@ -230,6 +249,7 @@ enum CoveDefaults {
         guard !savingChanges,!mergeWriting else{complete?(false);return}
         guard let file,!busy,let worker=workerURL else{complete?(false);return}
         if stale && opened && op != "refresh" {problem=Failure.conflict.rawValue;complete?(false);return}
+        let copy=replica,backups=backupDirectory
         let token=session,old=bytes,reading=op=="refresh" || op=="open"
         let when=ProcessInfo.processInfo.systemUptime
         progress=op=="refresh" ? "正在读取最新版本…":reading ? "正在验证密码库…":(op=="trash" || op=="batch") ? "正在移入回收站并复核…":"正在写入并复核…"
@@ -241,28 +261,34 @@ enum CoveDefaults {
         busy=true;problem="";undoTargets=[:]
         Task {
             do {
-                let (result,saved)=try await Task.detached(priority:.userInitiated){()->(Response,Data) in
+                let (result,saved,opening)=try await Task.detached(priority:.userInitiated){()->(Response,Data,VaultOpening?) in
+                    if op=="open"{
+                        let opened=try VaultOpening.open(req,at:file,using:runtime,fromCloud:fromCloud)
+                        return (opened.result,opened.bytes,opened)
+                    }
                     var r=req
                     if op != "create" {
-                        let current=try Store.read(file,allowConflict:reading)
+                        let current=try copy?.current() ?? Store.read(file,allowConflict:reading)
                         if !reading,let old,current != old {throw Failure.conflict}
                         r.blob=current
                     }
                     if op=="importFiles"{r.files=imports}
                     let result=try runtime.request(r)
                     guard let saved=result.blob ?? r.blob else {throw Failure.verify}
-                    return (result,saved)
+                    return (result,saved,nil)
                 }.value
                 guard session==token else{complete?(false);return}
                 if !reading {
-                    try await Task.detached(priority:.userInitiated){try Store.commit(saved,at:file,previous:old)}.value
-                }
-                guard session==token else{complete?(false);return}
-                if reading {
+                    try await Task.detached(priority:.userInitiated){
+                        try Store.saveWorking(saved,at:file,previous:old,backupDir:backups,replica:copy)
+                        if op=="create"{try VaultReplica.forFile(file)?.seed(saved)}
+                    }.value
+                }else if opening==nil {
                     let same=await Task.detached{(try? Store.read(file,allowConflict:true))==saved}.value
-                    guard session==token else{complete?(false);return}
                     guard same else{throw Failure.conflict}
                 }
+                guard session==token else{complete?(false);return}
+                let workspaceStart=ProcessInfo.processInfo.systemUptime
                 if op=="open" || op=="create" || (op=="refresh" && groups.first?.id != result.groups.first?.id){
                     let rootID=result.groups.first?.id ?? ""
                     let disk=await Task.detached(priority:.userInitiated){
@@ -275,11 +301,18 @@ enum CoveDefaults {
                     if let disk{readLocalState(disk)}
                     else{localWarning="本机恢复库无法打开，队列写入已暂停。请检查空间或本机恢复密钥。"}
                 }
+                if let opening{
+                    encryptedUpload=nil;replica=opening.replica;replicaPending=opening.pending;replicaVerified=false
+                    let spent=ProcessInfo.processInfo.systemUptime-workspaceStart
+                    unlockReport=(opening.cached ? "本机副本":opening.replica==nil ? "本机文件":"iCloud 文件") +
+                        String(format:" · 读取复核 %.2f 秒 · 主库 %.2f 秒 · 恢复库 %.2f 秒",opening.readSeconds,opening.verifySeconds,spent)
+                }else if op=="create"{replica=VaultReplica.forFile(file)}
+                else if !reading{markReplicaSaved()}
                 if !reading{didSave()}
                 bytes=saved;password=req.password;groups=result.groups;format=result.version
                 rows=Self.sortedRows(result.rows)
-                opened=true;creating=false;draft=nil;addingGroup=false;stale=reading && (try? Store.trusted(file))==nil
-                if !stale {syncShortcuts(rows,file:file)}
+                opened=true;creating=false;draft=nil;addingGroup=false;stale=replica==nil && reading && (try? Store.trusted(file))==nil
+                if !stale && replica==nil {syncShortcuts(rows,file:file)}
                 if op=="group" {filter(result.selected ?? "all")}
                 else if let id=result.selected,!id.isEmpty {
                     if op=="importFiles" {filter("files")}
@@ -290,13 +323,14 @@ enum CoveDefaults {
                 UserDefaults.standard.set(file.path,forKey:"last")
                 if op=="batch" {selecting=false;marked=[]}
                 reloadFailed=false
-                lastStamp=try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
+                lastStamp=replica != nil ? nil:try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
                 last=ProcessInfo.processInfo.systemUptime
                 if !reading {
                     cloud="已写入本机，检查同步"
                     let elapsed=String(format:"%.1f",ProcessInfo.processInfo.systemUptime-when)
                     message("本机已保存并复核 · "+elapsed+" 秒")
                 }else if op=="refresh"{originalFolders=[:];message("已读取最新版本")}
+                if replica != nil{cloud=replicaPending ? "本机已保存 · 待同步":"已从本机打开 · 核对中"}
                 busy=false
                 if op=="open",creation != nil {
                     do{try presentCreation()}catch{problem="无法打开新建窗口，请检查密码库状态。"}
@@ -315,6 +349,21 @@ enum CoveDefaults {
     }
     func start(){
         guard !started else{return};started=true;observeDisplays();refreshLid();startBrowser()
+        #if !TESTING
+        networkAvailable=false
+        network.pathUpdateHandler={ [weak self] path in
+            Task{@MainActor in
+                guard let self else{return}
+                self.networkAvailable=path.status == .satisfied
+                if !self.opened{self.resumeEncryptedUpload()}
+                if self.replica != nil {
+                    self.replicaVerified=false
+                    self.refreshCloud()
+                }
+            }
+        }
+        network.start(queue:DispatchQueue(label:"Cove.connectivity"))
+        #endif
         NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.leftMouseDown,.rightMouseDown,.scrollWheel]){[weak self] e in
             guard let self else{return e}
             self.last=ProcessInfo.processInfo.systemUptime
@@ -322,7 +371,8 @@ enum CoveDefaults {
                 if e.keyCode==125 || e.keyCode==126 {self.move(e.keyCode==125 ? 1:-1);return nil}
                 if e.modifierFlags.contains(.command),e.charactersIgnoringModifiers?.lowercased()=="c",let r=self.selected,!r.bin,!r.isNote,!r.isFile {
                     if let t=NSApp.keyWindow?.firstResponder as? NSTextView,t.selectedRange.length>0{return e}
-                    if r.kind=="API Key" && !r.api.single {
+                    if let k=r.kube{self.copy(k.example)}
+                    else if r.kind=="API Key" && !r.api.single {
                         if r.api.custom {
                             if let field=r.api.onlySecret {self.copy(e.modifierFlags.contains(.shift) ? field.name:field.value)}
                             else{self.message("请在详情中选择要复制的字段。")}
@@ -339,7 +389,7 @@ enum CoveDefaults {
         let timer=Timer(timeInterval:2,repeats:true){[weak self] _ in Task{@MainActor in
             guard let self else{return}
             if self.pinSession != nil || self.lid.down{self.refreshLid()}
-            guard self.opened else{return}
+            guard self.opened else{self.resumeEncryptedUpload();return}
             if ProcessInfo.processInfo.systemUptime-self.last>=Double(CoveDefaults.idleMinutes*60) {self.idleLock();return}
             if self.approvals.grants.contains(where:{!$0.active()}){self.approvals.grants.removeAll{!$0.active()}}
             self.refreshReminders()

@@ -10,18 +10,19 @@ const { change, metadata, moveRows } = require('./lib/changes.cjs')
 const { reconcile } = require('./lib/merge.cjs')
 
 async function request(r,session){
+  if(r.op==="parseKube" && !r.password && !session?.db)return require("./lib/kube.cjs").parseKube(r)
   // Only the active, byte-for-byte identical file may reuse an unlocked object.
   const cached=session?.blob && session.blob===r.blob && !['open','create'].includes(r.op) ? session.db : null
   if(session){session.db=null;session.blob=null}
   const credentials=new k.Credentials(k.ProtectedValue.fromString(r.password))
   if(!r.password)throw Error('invalid')
+  if(r.op==='upgrade41' || r.op==='rollback41'){
+    return require('./lib/migration.cjs').migrate(r,credentials)
+  }
   let db
   if(r.op==='create'){
     db=k.Kdbx.create(credentials,'Cove')
-    db.header.setKdf(k.Consts.KdfId.Argon2id)
-    const p=db.header.kdfParameters, t=k.VarDictionary.ValueType
-    p.set('M',t.UInt64,new k.Int64(64*1024*1024))
-    p.set('I',t.UInt64,new k.Int64(5))
+    require('./lib/migration.cjs').configure41(db)
     for(const n of ['工作','个人'])db.createGroup(db.getDefaultGroup(),n)
   }else db=cached || await k.Kdbx.load(Uint8Array.from(Buffer.from(r.blob,'base64')).buffer,credentials)
   if(r.op==='exportFile'||r.op==='exportPackage'){
@@ -50,7 +51,8 @@ async function request(r,session){
     const other=await k.Kdbx.load(Uint8Array.from(Buffer.from(r.other,'base64')).buffer,credentials)
     const preview=r.op==='mergePreview'
     if(!preview && !r.choices)throw Error('invalid')
-    const plan=reconcile(db,other,preview?null:r.choices)
+    const basis=r.basis?await k.Kdbx.load(Uint8Array.from(Buffer.from(r.basis,'base64')).buffer,credentials):null
+    const plan=reconcile(db,other,preview?null:r.choices,null,basis)
     if(preview)return {rows:[],groups:[],version:'',plan}
   }else if(['importFiles','removeMember','moveMember','makeFolder','removeFolder'].includes(r.op))selected=await importFiles(db,r)
   else if(r.op==='queue'){

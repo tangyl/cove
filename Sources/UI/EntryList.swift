@@ -12,6 +12,7 @@ struct Browser:View {
         case "files":return "搜索文件名、标题、标签"
         case "api":return "搜索服务商、账号、环境、别名"
         case "notes":return "搜索标题和未保护的正文"
+        case "kube":return "搜索上下文、集群、身份、命名空间"
         case "server":return "搜索主机、账号、环境"
         default:return "搜索名称、账号、网址"
         }
@@ -43,9 +44,9 @@ struct Browser:View {
                 }.buttonStyle(CoveIcon(active:m.selecting)).help(m.selecting ? "退出批量操作":"批量操作")
                     .accessibilityLabel(m.selecting ? "退出批量操作":"批量操作")
             }
-            Button{m.newRow()}label:{Image(systemName:m.scope=="files" ? "square.and.arrow.down":"plus")}
-                .buttonStyle(CoveIcon(active:true)).help(m.scope=="files" ? "导入文件  ⌘N":"新建条目  ⌘N")
-                .accessibilityLabel(m.scope=="files" ? "导入文件":"新建条目")
+            Button{m.newRow()}label:{Image(systemName:["files","kube"].contains(m.scope) ? "square.and.arrow.down":"plus")}
+                .buttonStyle(CoveIcon(active:true)).help(m.scope=="kube" ? "导入 kubeconfig  ⌘N":m.scope=="files" ? "导入文件  ⌘N":"新建条目  ⌘N")
+                .accessibilityLabel(m.scope=="kube" ? "导入 kubeconfig":m.scope=="files" ? "导入文件":"新建条目")
         }.frame(height:42)
     }
     var body:some View{
@@ -133,6 +134,7 @@ struct Browser:View {
         if let s=r.server,m.scope=="server",m.byMachine{return s.transport+" · "+String(s.port)+" · "+s.environment+(r.label==s.address ? "":" · "+r.label)}
         if let s=r.server{return s.transport+" · "+s.endpoint+" · "+m.account(r)}
         if r.isolated==true{return "已隔离 · 文件包信息异常"}
+        if let k=r.kube{return (k.preferred ? "默认 · ":"")+k.identity+" · "+k.namespace}
         if r.isFile{return r.guarded==true ? "受保护 · 文件包":r.packageSummary}
         if r.isNote{return r.protectedNote ? "受保护 · 加密笔记":"加密笔记"}
         if m.scope=="account"{return r.host.isEmpty ? r.url:r.host}
@@ -173,6 +175,7 @@ struct Browser:View {
             if m.selecting {Text("点按勾选");Spacer();Text("⇧ 点按连续选择")}
             else if m.scope=="bin"{Text("↑ ↓ 选择");Spacer();Text("在详情中恢复条目")}
             else if m.scope=="files"{Text("⌘N 导入文件");Spacer();Text("随密码库同步")}
+            else if m.scope=="kube" || m.selected?.isKube==true{Text("⌘N 导入配置");Spacer();Text("⌘C 复制示例命令")}
             else if m.scope=="notes"{Text("⌘N 新建笔记");Spacer();Text("⌘F 搜索全部")}
             else if let row=m.selected,!row.isNote,!row.isFile{
                 Text("↑ ↓ 选择")

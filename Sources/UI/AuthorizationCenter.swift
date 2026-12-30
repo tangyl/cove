@@ -105,7 +105,7 @@ struct ApprovalPanel:View{
         m.rows.filter{row in
             guard !row.bin else{return false}
             switch section{
-            case .command:guard row.kind=="API Key",row.tool != nil else{return false}
+            case .command:guard (row.kind=="API Key" || row.isKube),row.tool != nil else{return false}
             case .browser:
                 guard row.kind=="登录",!wildOnly || row.loginDomains != nil,
                       row.loginDomains != nil || ([row.url]+row.links).contains(where:{httpsOrigin($0) != nil}) else{return false}

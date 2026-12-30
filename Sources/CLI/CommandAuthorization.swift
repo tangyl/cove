@@ -30,10 +30,22 @@ extension Library {
             if let connection{try? PipeIO.send([success ? "status":"error":s],connection)}
             if opened {message(s)}
         }
+        guard replicaReady else{return respond(syncRestriction)}
         guard opened,!managingApprovals,!managingBackups,!edgeActive,!savingChanges,!busy,!stale,!quitWaiting,draft==nil,!addingGroup,let file,let bytes,
               let alias=query["alias"],ToolRule.validAlias(alias),let op=query["action"],["run","agent","exec"].contains(op) else{return respond("请先解锁 Cove 并完成当前操作。")}
-        let matches=rows.filter{!$0.bin && $0.tool?.alias==alias}
-        guard matches.count==1,let stored=matches.first,!stored.credentialExpired,let configured=stored.tool,stored.kind==(op=="agent" ? "SSH 密钥":"API Key") else{return respond("没有唯一、有效的授权。")}
+        let command=ExecCommand(request:query)
+        let stored:Row
+        do{stored=try KubeProfile.select(rows,alias:alias,words:command?.argv ?? [])}
+        catch let reason as BindingIssue{
+            if alias=="kubectl",let connection,let peer=Caller(connection){
+                let token=session
+                await loadApprovals()
+                audit(.command,.blocked,"Kubernetes 命令或上下文校验未通过",label:alias,source:peer.auditSource,token:token)
+            }
+            return respond(reason.message)
+        }
+        catch{return respond("未找到凭据。")}
+        guard !stored.credentialExpired,let configured=stored.tool else{return respond("凭据已过期、尚未生效或未授权。")}
         let token=session
         let caller=connection.flatMap(Caller.init)
         if connection != nil && caller==nil{return respond("无法核验调用来源。")}
@@ -42,7 +54,6 @@ extension Library {
         guard connection.flatMap(Caller.init)==caller,rows.contains(stored) else{return respond("调用状态已变化。")}
         let area:AccessArea=op=="agent" ? .agent:.command
         let source=caller?.auditSource ?? "Cove"
-        let command=ExecCommand(request:query)
         let args=command.map{Array($0.argv.dropFirst())} ?? []
         let summary=CommandSummary(op:op,rule:configured,args:args)
         var logged=false,blockedReason="校验未通过"
@@ -84,7 +95,7 @@ extension Library {
             storeApprovals(next)
         }
         let review=caller?.review(summary,op:op,rule:rule) ?? "来源  Cove 应用内操作"
-        let decision=existing.map{"匹配授权 · "+$0.rawValue} ?? ("请在 Cove 核对并使用 "+authName)
+        let decision=existing.map{"匹配授权 · "+$0.rawValue} ?? ("请核对命令，用 "+authName+" 批准本次调用")
         if let connection {
             do{try PipeIO.send(["review":review+(op=="agent" ? "":"\n目录  "+Caller.safe(rule.project)),"decision":decision,"wait":existing==nil ? "caller":"bounded"],connection)}catch{return}
         }
@@ -93,9 +104,9 @@ extension Library {
         defer{if ownsApproval && session==token{edgeActive=false;edgeContext?.invalidate();edgeContext=nil;edgeDialog=nil}}
         var choice=ApprovalScope.once
         if existing==nil {
-            guard (try? Store.read(file))==bytes else{return respond("密码库已变更，请重新发起。")}
+            guard (try? Store.readForAccess(file))==bytes else{return respond("密码库已变更，请重新发起。")}
             let data=TouchRequest.command(command,op:op,rule:rule,caller:caller,shortcut:query["shortcut"] ?? "no",
-                row:row,file:file,remember:request != nil,error:approvalError)
+                row:row,file:file,remember:request != nil,error:approvalError,kube:binding.kube)
             guard let answer=await reviewWithTouch(data,connection:connection,restartAfterIdleLock:{transfer.session=$0}),
                   answer == .once || (request != nil && data.canRemember) else{
                 if transfer.session != nil{return}
@@ -104,8 +115,8 @@ extension Library {
             }
             choice=answer
         }
-        guard session==token,opened,!stale,!busy,!savingChanges,!quitWaiting,!managingApprovals,
-              draft==nil,!addingGroup,self.file==file,self.bytes==bytes,!stored.credentialExpired,(try? Store.read(file))==bytes,
+        guard replicaReady,session==token,opened,!stale,!busy,!savingChanges,!quitWaiting,!managingApprovals,
+              draft==nil,!addingGroup,self.file==file,self.bytes==bytes,!stored.credentialExpired,(try? Store.readForAccess(file))==bytes,
               rows.first(where:{$0.id==stored.id})==stored,
               connection.flatMap(Caller.init)==caller,connection.map(LocalLink.waiting) ?? true,
               request?.target==candidate()?.target,!paused(area),
@@ -121,12 +132,12 @@ extension Library {
             guard storeApprovals(intent) else{return respond("审计写入或核对失败，未交付凭据。")}
             preparedID=intent.events.first?.id
             guard connection.flatMap(Caller.init)==caller,!stored.credentialExpired,
-                  (try? Store.read(file))==bytes else{log("交付前调用状态已变化",.blocked);return respond("调用状态已变化。")}
+                  (try? Store.readForAccess(file))==bytes else{log("交付前调用状态已变化",.blocked);return respond("调用状态已变化。")}
         }
         if let command,let connection {
             do{
                 var grant=try ExecGrant(command,row,rule,cwd:cwd)
-                try grant.deliver(to:connection)
+                try grant.deliver(to:connection,kube:binding.kube)
                 recordUse(stored.id,issued:true)
                 log(outcome,remember:choice)
                 message(approvalError.isEmpty ? outcome+" · "+alias:approvalError)

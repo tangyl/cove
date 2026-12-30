@@ -14,6 +14,7 @@ enum CommandAccess {
 /// Inspection only. Execution and approval identities always use the original argv.
 struct CommandArguments {
     private let argv:[String]
+    var words:[String]{argv}
     private let options:Set<String>
     private let host:String?
 

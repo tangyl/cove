@@ -21,7 +21,7 @@ struct VaultBackups {
         return nil
     }
     static func size(_ n:Int)->String{String(format:"%.2f MiB",Double(n)/1048576)}
-    private func safe(_ url:URL)throws {
+    func safe(_ url:URL)throws {
         guard url.standardizedFileURL.path==url.resolvingSymlinksInPath().standardizedFileURL.path else{throw Failure.disk}
     }
     private func metadata(_ url:URL,manual:Bool)->BackupItem?{
@@ -34,8 +34,8 @@ struct VaultBackups {
     func list()throws->[BackupItem]{
         let fm=FileManager.default
         var result=[BackupItem]()
-        for manual in [false,true]{
-            let dir=manual ? folder.appendingPathComponent("Manual"):folder
+        for dir in [folder,folder.appendingPathComponent("Manual"),formatFolder]{
+            let manual=dir.path != folder.path
             guard fm.fileExists(atPath:dir.path) else{continue}
             try safe(dir)
             for url in try fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil){
@@ -45,8 +45,8 @@ struct VaultBackups {
         }
         return result.sorted{$0.date==$1.date ? $0.url.path>$1.url.path:$0.date>$1.date}
     }
-    func snapshot(_ bytes:Data)throws {
-        guard try Store.read(file)==bytes else{throw Failure.conflict}
+    func snapshot(_ bytes:Data,replica:VaultReplica?=nil)throws {
+        guard try Store.working(file,replica)==bytes else{throw Failure.conflict}
         let dir=folder.appendingPathComponent("Manual")
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         try safe(dir)

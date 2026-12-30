@@ -8,10 +8,11 @@ struct BindingIssue:Error {
 
 struct CommandBinding {
     let row:Row,rule:ToolRule,access:CommandAccess
+    var kube:KubePlan?
     init(_ stored:Row,others:[Row],op:String,command:ExecCommand?,cwd:String,agent:String?,
          requestedAgent:String?,remote:Bool)throws {
         guard !stored.bin,!stored.credentialExpired,let configured=stored.tool,
-              stored.kind==(op=="agent" ? "SSH 密钥":"API Key") else{throw BindingIssue("没有唯一、有效的授权。")}
+              (stored.isKube ? op=="exec":stored.kind==(op=="agent" ? "SSH 密钥":"API Key")) else{throw BindingIssue("没有唯一、有效的授权。")}
         if op=="agent" && (agent==nil || agent?.isEmpty==true || (remote && requestedAgent != agent)){
             throw BindingIssue("请使用与 Cove 相同的 Mac 系统 ssh-agent。")
         }
@@ -35,6 +36,9 @@ struct CommandBinding {
         if op != "agent",let git=resolved.api.recognizedGit,git.command != CommandParsers.lookup(bound.program)?.executable {
             throw BindingIssue("绑定程序与凭据类型不匹配")
         }
-        row=resolved;rule=bound;access=policy
+        if resolved.isKube{
+            kube=try KubePlan(row:resolved,rule:bound,args:args,others:others)
+        }
+        row=resolved;rule=bound;access=resolved.kube?.eks==nil ? policy:.once
     }
 }

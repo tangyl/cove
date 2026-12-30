@@ -9,6 +9,7 @@ protocol CommandParser {
     var requiredProvider:String? {get}
     func environment(for args:[String])->[String:String]
     func auditArguments(_ args:[String])->[String]
+    func parse(_ original:[String],host:String?)->CommandAccess
     func blocks(_ args:CommandArguments)->Bool
 }
 
@@ -25,7 +26,7 @@ extension CommandParser {
 
 enum CommandParsers {
     private static let builtins:[String:any CommandParser]={
-        let plugins:[any CommandParser]=[GitHubParser(),GitLabParser(),AliyunParser(),AWSParser()]
+        let plugins:[any CommandParser]=[GitHubParser(),GitLabParser(),AliyunParser(),AWSParser(),KubectlParser()]
         return Dictionary(uniqueKeysWithValues:plugins.map{($0.executable,$0)})
     }()
     static func lookup(_ executable:String)->(any CommandParser)?{

@@ -2,8 +2,8 @@
 +++ b/Resources/Info.plist
 @@ -7,7 +7,7 @@
  <key>CFBundlePackageType</key><string>APPL</string>
- <key>CFBundleShortVersionString</key><string>4.10.1</string>
- <key>CFBundleVersion</key><string>77</string>
+ <key>CFBundleShortVersionString</key><string>4.13.0</string>
+ <key>CFBundleVersion</key><string>81</string>
 -<key>LSMinimumSystemVersion</key><string>15.0</string>
 +<key>LSMinimumSystemVersion</key><string>13.0</string>
  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

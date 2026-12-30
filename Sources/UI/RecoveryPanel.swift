@@ -17,7 +17,21 @@ struct RecoveryPanel:View{
                 HStack{Text("最近一次本机保存").foregroundStyle(.secondary);Spacer();Text(m.activity.saved?.formatted() ?? "暂无记录")}
                 HStack{Text("同步").foregroundStyle(.secondary);Spacer();Text(m.cloud)}
             }.padding(14).background(subtle,in:RoundedRectangle(cornerRadius:12))
-            Text("iCloud 上传完成后，其他设备仍需下载新版本。恢复记录仅保存在这台 Mac。").foregroundStyle(.secondary)
+            if let replica=m.replica{
+                VStack(alignment:.leading,spacing:8){
+                    Label(m.replicaPending ? "修改已加密保存在这台 Mac，等待同步":m.replicaVerified ? "本机副本已核对":"正在使用本机加密副本",
+                          systemImage:m.replicaVerified ? "checkmark.icloud":"internaldrive")
+                    Text("解锁后自动核对 iCloud。核对前可在本机查看和编辑，浏览器填充、命令授权和服务器连接暂时停用。")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    HStack{
+                        Button("检查同步"){m.showWorkspace=false;m.refreshCloud(manual:true)}
+                        if m.replicaPending{
+                            Button("在访达显示待同步副本"){NSWorkspace.shared.activateFileViewerSelecting([replica.pending])}
+                                .help("这是加密的 KDBX。需要独立备份时请复制，不要移动或改写。")
+                        }
+                    }.buttonStyle(.link)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }else{Text("恢复记录仅保存在这台 Mac。").foregroundStyle(.secondary)}
             if !m.localWarning.isEmpty{
                 Text(m.localWarning).foregroundStyle(.orange)
                 if m.local==nil{

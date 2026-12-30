@@ -72,7 +72,7 @@ struct ToolEditor:View {
                         Button("查找阿里云 CLI"){bind(ToolRule.aliyunPath ?? "aliyun",rule)}
                     }
                     Toggle("允许 cove exec 传入参数并显示终端输出",isOn:Binding(get:{rule.wrappedValue.allowExec==true},set:{rule.wrappedValue.allowExec=$0}))
-                    Text(rule.wrappedValue.allowExec==true ? "首次调用时核对完整参数。程序及其子进程可读取密钥，输出会直接显示。请绑定可信 CLI，避免绑定 Shell 或解释器。":"cove run 只运行已绑定的程序，不传入参数，不回显输出。").font(.caption).foregroundStyle(.secondary)
+                    Text(rule.wrappedValue.allowExec==true ? "用 cove 加别名替代原 CLI 名称，参数照常写。等待本人审批后，Cove 向绑定程序提供密钥。程序及其子进程都能读取密钥，请仅绑定可信 CLI。":"cove run 只运行已绑定的程序，不传入参数，不回显输出。").font(.caption).foregroundStyle(.secondary)
                 }else{
                     Text("每次均需本机验证和确认。加载后 5 分钟内，能访问此代理的程序都可请求签名。").font(.caption).foregroundStyle(.secondary)
                 }

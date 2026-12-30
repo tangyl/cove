@@ -3,8 +3,13 @@ import Security
 
 enum Tools {
     static let help="""
-    Cove · 需先打开 Mac 客户端
+    \(ToolGuide.usage)
+
+    常用入口
+      cove --guide                 打印可复制给 AI 编程工具的调用与等待指引
+      cove exec --help             查看完整代理语法
       cove <别名> [参数…]    调用当前库绑定的程序，例如 cove glab mr list
+      cove kubectl [--context 名称] [-n 命名空间] get pods    详情见 cove kubectl --help
       cove create api-key | ssh-key   在 Cove 新建，参数见 cove create --help
       cove status                  查看锁定、保存和同步状态
       cove doctor                  诊断连接、同步、授权和程序绑定
@@ -20,14 +25,34 @@ enum Tools {
       cove run <别名>      在绑定目录运行预先选择的程序，不接收额外参数
       cove exec <别名> -- <绑定程序> [参数…]    传入参数并保留终端输入、输出和退出码
       cove exec aliyun-prod -- aliyun sts GetCallerIdentity
-      exec、run、agent、cp、ls、tree、auth、status、doctor、search、create 是内置子命令。独立快捷链接可在凭据详情单独开启。
-    已启用 Touch ID 或本次运行已启用 PIN 时，锁库也可在审批窗口核对并允许一次。其他密码库操作需要先解锁。
-    解锁后单次授权直接使用 Touch ID 或 PIN，记住命令需另选范围并确认。exec 的输出由目标程序控制，请勿传入或打印密钥。
+    锁库时核对命令后轻触 Touch ID 即允许一次。需要先看账号时，先勾选「先核对目标」。PIN 仍需核对。
+    切走后从菜单栏的 Cove 图标找回审批。长期授权需解锁并明确选择。请勿传入或打印密钥。
     """
     static func cli(socketURL:URL=LocalLink.file,arguments:[String]=CommandLine.arguments)->Never {
         var args=arguments
         let name=URL(fileURLWithPath:args[0]).lastPathComponent
         let linked = !["cove","cove2"].contains(name)
+        if !linked,let message=ToolGuide.localHelp(Array(args.dropFirst())){print(message);exit(0)}
+        if !linked,args.count==3,["help","--help"].contains(args[1]),args[2]=="kubectl"{args=["cove","kubectl","--help"]}
+        if !linked,args.count>1,args[1]=="kubectl"{
+            let words=Array(args.dropFirst(2))
+            if words.first=="import"{VaultCLI.run("kube-import",Array(words.dropFirst()),socketURL)}
+            if words.isEmpty || words==["--help"]{
+                print("""
+                用 cove kubectl 替代 kubectl，保留受支持的参数。Cove 接管集群凭据，无需手动配置 Token。
+                看到等待提示后请保持进程运行，等本人审批，勿重复执行或绕过 Cove。
+                cove kubectl [--context 名称] [-n 命名空间] <操作> [参数…]
+                  cove kubectl import ~/.kube/config
+                  cove kubectl get pods
+                  cove kubectl --context prod -n default logs my-pod
+                  cove kubectl --context prod exec -it my-pod -- sh
+                在 Cove 的 Kubernetes 分类导入 kubeconfig 并绑定程序。多上下文且没有默认项时须指定 --context。
+                get pods / nodes 可精确记住。describe、logs、exec、port-forward、apply -f 本地文件（≤ 15 KiB）、
+                patch、scale、rollout、delete、top 等逐次审批。禁用 Secret、配置导出、身份覆盖和未知选项。
+                """);exit(0)
+            }
+            execCLI(ExecCommand(alias:"kubectl",argv:["kubectl"]+words),socketURL:socketURL,shortcut:"cove")
+        }
         if !linked,args.count>1,VaultCLI.commands.contains(args[1]){VaultCLI.run(args[1],Array(args.dropFirst(2)),socketURL)}
         let unified = !linked && args.count>1 && ToolRule.directAlias(args[1])
         let shortcut = linked ? "yes":unified ? "cove":"no"
@@ -49,7 +74,7 @@ enum Tools {
             }catch{FileHandle.standardError.write(Data("请先打开并解锁 Cove。\n".utf8));exit(1)}
         }
         if let command=ExecCommand.parse(args){execCLI(command,socketURL:socketURL,shortcut:shortcut)}
-        if args.count==1 || args.dropFirst().elementsEqual(["--help"]){print(help);exit(0)}
+        if !linked,args.count>1,args[1]=="help"{print(help);exit(2)}
         guard args.count==3,["agent","run"].contains(args[1]),ToolRule.validAlias(args[2]) else{print(help);exit(2)}
         do{
             let handle=try LocalLink.link(socketURL)

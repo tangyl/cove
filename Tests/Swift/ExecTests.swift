@@ -87,7 +87,7 @@ import Foundation
                 let version=request.argv==["aliyun","version"]
                 guard version || request==cmd else{throw Failure.invalid}
                 var grant=try ExecGrant(request,version ? realRow:row,version ? real:rule,cwd:msg["cwd"]!)
-                try PipeIO.send(["review":caller.review(CommandSummary(op:"exec",rule:version ? real:rule,args:Array(request.argv.dropFirst())),op:"exec",rule:version ? real:rule)],handle)
+                try PipeIO.send(["wait":version ? "bounded":"caller","review":caller.review(CommandSummary(op:"exec",rule:version ? real:rule,args:Array(request.argv.dropFirst())),op:"exec",rule:version ? real:rule)],handle)
                 try grant.deliver(to:handle)
             }catch{try? PipeIO.send(["error":"refused"],handle)}
         }
@@ -101,13 +101,21 @@ import Foundation
             process.waitUntilExit()
             return (process.terminationStatus,String(decoding:output.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self),String(decoding:error.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self))
         }
+        for args in [["cove"],["cove","--help"],["cove","help"],["cove","exec","--help"],["cove","help","gh"],["cove","--guide"],["cove","kubectl","--help"]]{
+            let text=try run(args)
+            precondition(text.0==0 && text.2.isEmpty && text.1.contains("cove kubectl") && text.1.contains("本人") && text.1.contains("审批"))
+        }
+        precondition(ToolGuide.agent.contains("同一个任务") && ToolGuide.agent.contains("不要") && !ToolGuide.agent.contains("fictional"))
+        print("PASS offline help and AI instructions, no authorization for usage examples")
         let r=try run(["cove","exec",rule.alias,"--"]+cmd.argv)
+        precondition(r.2.contains(ToolGuide.wait) && !r.1.contains("审批"))
         precondition(r.0==19 && r.1=="sts hello\n" && r.2.hasSuffix("diagnostic\n") && r.2.contains("用户") && r.2.contains("cove aliyun-demo sts [隐藏 2 项]") && !r.2.contains("a b") && !r.2.contains("$(exit") && r.2.contains("(\(getpid()))") && !r.2.contains("fictional"), "child status \(r.0)")
         let compact=try run(["cove",rule.alias]+cmd.argv.dropFirst())
         precondition(compact.0==19 && compact.1==r.1 && compact.2.contains("cove aliyun-demo sts [隐藏 2 项]") && !compact.2.contains("a b"))
         precondition(!ToolRule.directAlias("exec") && !ToolRule.directAlias("run") && !ToolRule.directAlias("agent"))
         print("PASS cove alias with original argument boundaries and review")
         let version=try run(["aliyun-version","version"])
+        precondition(!version.2.contains(ToolGuide.wait))
         precondition(version.0==0 && version.2.contains("aliyun-version version") && version.1.contains(".") && !version.1.contains("fictional"))
         print("PASS real Aliyun CLI version via isolated exec and shortcut",version.1.trimmingCharacters(in:.whitespacesAndNewlines))
         try "changed".write(to:program,atomically:true,encoding:.utf8)

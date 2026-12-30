@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source Scripts/common.sh
 
-suites=(store workspace queue features keys import-ssh credentials approvals locked parsers exec edge files backups merge touch pin recycle menu performance worker)
+suites=(store workspace replica queue features keys import-ssh kubernetes credentials approvals locked parsers exec edge files backups migration merge touch pin recycle menu performance worker)
 usage() {
     echo 'Usage: ./test.sh [all | SUITE ... | performance --window]'
     echo "Suites: ${suites[*]}"
@@ -45,11 +45,12 @@ run_swift() {
     esac
     swiftc "${flags[@]}" "${sources[@]}" "Tests/Swift/$name.swift" -o "$binary"
     case "$name" in
-        KeyTests|ApprovalTests|LockedTests|BrowserFillTests|BrowserSaveTests|BackupTests|BridgeTests|ExecTests|FileTests)
+        KubeTests|KeyTests|ApprovalTests|LockedTests|BrowserFillTests|BrowserSaveTests|BackupTests|BridgeTests|ExecTests|FileTests)
             codesign -fs - --options runtime "$binary" ;;
     esac
     case "$name" in
         BridgeTests|PerformanceTests|WindowTests|MenuTests) "$binary" ;;
+        KubeTests) python3 Tests/Kubernetes/loopback.py "$binary" "$worker" ;;
         QuitTests)
             "$binary" "$dir" "$worker"
             "$binary" "$dir" "$worker" verify ;;
@@ -62,10 +63,12 @@ for suite in "$@"; do
     case "$suite" in
         store)       run_swift StoreTests ;;
         workspace)   run_swift WorkspaceTests ;;
+        replica)     run_swift ReplicaTests ;;
         queue)       run_swift QueueTests ;;
         features)    run_swift FeaturesTests ;;
         keys)        run_swift KeyTests ;;
         import-ssh)  run_swift ImportTests ;;
+        kubernetes)  run_swift KubeTests ;;
         credentials) run_swift CredentialTests ;;
         parsers)     run_swift ParserTests ;;
         approvals)   run_swift ApprovalTests ;;
@@ -73,6 +76,7 @@ for suite in "$@"; do
         exec)        run_swift ExecTests ;;
         files)       run_swift FileTests ;;
         backups)     run_swift BackupTests ;;
+        migration)   run_swift MigrationTests ;;
         merge)       run_swift MergeTests ;;
         touch)       run_swift TouchTests ;;
         pin)         run_swift PINTests ;;

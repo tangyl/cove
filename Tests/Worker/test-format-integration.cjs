@@ -1,0 +1,51 @@
+'use strict'
+const k=require('../../Worker/lib/runtime.cjs'),req=require('../../Worker/vault.cjs')
+const crypto=require('node:crypto'),assert=require('node:assert/strict')
+const password=crypto.randomUUID(),creds=()=>new k.Credentials(k.ProtectedValue.fromString(password))
+const call=(op,d,rest={})=>req({op,password,blob:d.blob,...rest})
+async function fullLibrary(){
+  const db=k.Kdbx.create(creds(),'Test');db.setVersion(3)
+  for(let i=0;i<554;i++){
+    const e=db.createEntry(db.getDefaultGroup())
+    e.fields.set('Title','Example '+i);e.fields.set('Password',k.ProtectedValue.fromString(crypto.randomUUID()))
+    if(i%3===0)e.pushHistory()
+  }
+  const base={blob:Buffer.from(await db.save()).toString('base64')},parent=(await call('open',base)).groups[0].id
+  const sample=crypto.randomBytes(300000)
+  const file=(name,bytes)=>({name,data:bytes.toString('base64'),digest:crypto.createHash('sha256').update(bytes).digest('hex')})
+  const pack=await call('importFiles',base,{parent,name:'Pack',files:[file('backups/master.bin',sample),file('backups/empty',Buffer.from('')),{name:'emptyDir',directory:true}]})
+  const upgraded=await call('upgrade41',pack)
+  assert.equal(upgraded.rows.length,555);assert.equal(upgraded.version,'4.1')
+  assert.equal(upgraded.migration.revisions,185)
+  assert.deepEqual(upgraded.rows,pack.rows)
+  const changed=await call('star',upgraded,{row:upgraded.rows[0]})
+  const copied=await call('exportFile',changed,{ids:[pack.selected],name:'backups/master.bin'})
+  assert.deepEqual(Buffer.from(copied.attachment,'base64'),sample)
+  const old=await call('rollback41',upgraded,{other:pack.blob})
+  assert.equal(old.blob,pack.blob)
+  await assert.rejects(call('rollback41',changed,{other:pack.blob}))
+  console.log('PASS 555 synthetic records, 185 revisions, file package, nested folders, empty file, binary equality, post-upgrade edit, exact rollback and stale rollback refusal')
+}
+async function oldClient(){
+  const db=k.Kdbx.create(creds(),'Fixture');db.setVersion(3)
+  const entry=db.createEntry(db.getDefaultGroup())
+  entry.fields.set('Title','Updated in older client')
+  entry.fields.set('Password',k.ProtectedValue.fromString(crypto.randomUUID()))
+  const base={blob:Buffer.from(await db.save()).toString('base64')}
+  const upgrade=await call('upgrade41',base)
+  const updated=await call('edit',base,{row:{...upgrade.rows[0],secret:crypto.randomUUID()}})
+  assert.equal(updated.version,'3.1')
+  const checked=await call('inspectBackup',upgrade,{other:base.blob})
+  assert.equal(checked.differences.length,0)
+  const remote=await call('mergePreview',upgrade,{other:updated.blob})
+  assert.equal(remote.plan.conflicts.length,0)
+  const merged=await call('mergeApply',upgrade,{other:updated.blob,choices:{}})
+  assert.equal(merged.version,'4.1')
+  assert.equal(merged.rows[0].secret,updated.rows[0].secret)
+  await assert.rejects(call('rollback41',merged,{other:base.blob}))
+  const restored=await call('recoverEntry',merged,{other:base.blob,ids:[merged.rows[0].id]})
+  assert.equal(restored.version,'4.1')
+  assert.equal(restored.rows[0].secret,upgrade.rows[0].secret)
+  console.log('PASS backup comparison across versions, later remote edit in 3.1 merged into 4.1, stale rollback refused, one-entry recovery retains 4.1')
+}
+fullLibrary().then(oldClient).catch(e=>{console.error(e.name,e.stack.split('\n').filter(line=>line.includes('at ')).slice(0,3));process.exitCode=1})

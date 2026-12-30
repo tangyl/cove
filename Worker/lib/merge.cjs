@@ -10,9 +10,10 @@ const {
 } = require('./attachments.cjs')
 
 // Reconcile two snapshots of the same database. No clock-based tie breaking.
-function reconcile(db,other,choices,backup){
+function reconcile(db,other,choices,backup,basis){
   if(db.groups.length!==1||other.groups.length!==1||id(db.getDefaultGroup())!==id(other.getDefaultGroup()))throw Error('unrelated')
-  const a=index(db),b=index(other)
+  if(basis&&(basis.groups.length!==1||id(db.getDefaultGroup())!==id(basis.getDefaultGroup())))throw Error('unrelated')
+  const a=index(db),b=index(other),ancestor=basis?index(basis):null
   const dead=d=>new Set(d.deletedObjects.filter(x=>x.uuid).map(id))
   const da=dead(db),dbb=dead(other)
   const conflicts=[],plan={conflicts,added:0,updated:0,retained:0,folders:0}
@@ -115,6 +116,26 @@ function reconcile(db,other,choices,backup){
   for(const key of new Set([...a.entries.keys(),...b.entries.keys()])){
     const x=a.entries.get(key),y=b.entries.get(key)
     let remote=false
+    // For a local replica we know the exact common image. Compare membership
+    // as well as contents. A one-sided move or permanent deletion wins over
+    // the untouched branch, while delete versus edit requires a decision.
+    const base=ancestor?.entries.get(key)
+    if(base&&!broken(base)&&(!x||!broken(x))&&(!y||!broken(y))){
+      const unchanged=(e,tree)=>e&&same(e,base)&&id(e.parentGroup)===id(base.parentGroup)&&tree.trash.has(key)===ancestor.trash.has(key)
+      const left=!!unchanged(x,a),right=!!unchanged(y,b)
+      if(left!==right){
+        remote=left
+        if(!x&&!da.has(key)||!y&&!dbb.has(key))remote=decide(key,x,y)
+        else plan[remote?'updated':'retained']++
+        take.set(key,remote)
+        continue
+      }
+      if(!left&&x&&y&&!(fileKind(x)&&fileKind(y))&&
+          (!same(x,y)||id(x.parentGroup)!==id(y.parentGroup)||a.trash.has(key)!==b.trash.has(key))){
+        take.set(key,decide(key,x,y))
+        continue
+      }
+    }
     if(x&&y){
       const moved=id(x.parentGroup)!==id(y.parentGroup)||a.trash.has(key)!==b.trash.has(key)
       if((broken(x)||broken(y))&&(moved||!same(x,y))){

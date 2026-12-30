@@ -12,6 +12,7 @@ extension Library {
         case "notes":return "加密笔记"
         case "api":return "API Key 与云凭据"
         case "due":return "凭据提醒"
+        case "kube":return "Kubernetes"
         case "ssh":return "SSH 密钥"
         case "star":return "个人收藏"
         case "recent":return "最近使用"
@@ -31,6 +32,7 @@ extension Library {
         case "notes":return r.isNote
         case "api":return r.kind=="API Key"
         case "due":return activity.warning(r) != nil
+        case "kube":return r.isKube
         case "ssh":return r.kind=="SSH 密钥"
         case "star":return r.star
         case "recent":return activity.recent.contains(r.id)
@@ -95,6 +97,7 @@ extension Library {
             guard seen.insert(current.id).inserted,let next=activeRow(current.ref) else{return nil}
             current=next
         }
+        guard !current.isKube else{return nil}
         return current.secret.uppercased().contains("{REF:") ? nil:current.secret
     }
 }
@@ -174,6 +177,7 @@ extension Library {
         scope="all"
     }
     func newRow(){
+        if scope=="kube"{Task{await reviewKubeImport()};return}
         if scope=="files"{importFiles();return}
         draft=Row(group:groups.first{$0.id==scope}?.id ?? groups.first?.id ?? "",tags:scope.hasPrefix("#") ? [String(scope.dropFirst())]:[],kind:scope=="notes" ? "安全笔记":scope=="server" ? "服务器":scope=="ssh" ? "SSH 密钥":(scope=="api" || scope=="due") ? "API Key":"登录")
     }

@@ -23,6 +23,10 @@ struct Root:View {
             }else if m.scope=="bin"{Text("移入回收站的条目可以在这里恢复。").foregroundStyle(.secondary)}
             else if m.scope=="due"{Text("当前没有需要处理的凭据提醒。").foregroundStyle(.secondary)}
             else if m.scope=="star"{Text("点按条目详情中的星标，即可在这里快速找到它。").foregroundStyle(.secondary)}
+            else if m.scope=="kube"{
+                Text("选择 kubeconfig，按上下文管理集群身份。").foregroundStyle(.secondary)
+                Button("导入 kubeconfig…"){m.newRow()}.buttonStyle(.borderedProminent).disabled(!m.canImportKube)
+            }
             else{Button("新建条目"){m.newRow()}.buttonStyle(.borderedProminent)}
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
@@ -58,7 +62,14 @@ struct Root:View {
                             Button("取回编辑"){var row=m.failedEdits.removeFirst();if !m.rows.contains(where:{$0.id==row.id}){row.id=""};if !m.groups.contains(where:{$0.id==row.group}){row.group=m.groups.first?.id ?? ""};m.draft=row}
                         }.padding(8)
                     }
-                    if m.stale {HStack{Text(m.hasCloudConflict ? "iCloud 冲突未解决，保存已暂停。":"数据库有变化，已暂停保存。结束编辑后刷新，或重新解锁。");if m.hasCloudConflict{Button("处理冲突"){m.previewMerge()}.disabled(!m.canMerge)};Button("锁定"){m.lock()}}.padding(10).frame(maxWidth:.infinity).background(.orange.opacity(0.14))}
+                    if m.replicaConflict || (m.replica != nil && m.reloadFailed){
+                        HStack{
+                            Label(m.replicaConflict ? "本机修改已保留，请核对有冲突的条目。":"云端版本无法验证，已暂停同步和对外授权。",systemImage:"exclamationmark.icloud")
+                            Spacer()
+                            Button(m.replicaConflict ? "处理冲突":"重新核对"){m.refreshCloud(manual:true)}.disabled(!m.canMerge)
+                            Button("锁定"){m.lock()}
+                        }.padding(10).background(.orange.opacity(0.14))
+                    }else if m.stale {HStack{Text(m.hasCloudConflict ? "iCloud 冲突未解决，保存已暂停。":"数据库有变化，已暂停保存。结束编辑后刷新，或重新解锁。");if m.hasCloudConflict{Button("处理冲突"){m.previewMerge()}.disabled(!m.canMerge)};Button("锁定"){m.lock()}}.padding(10).frame(maxWidth:.infinity).background(.orange.opacity(0.14))}
                     if !m.problem.isEmpty && m.draft==nil && !m.addingGroup {HStack{Text(m.problem);Button("知道了"){m.problem=""}}.padding(10).foregroundStyle(.orange)}
                     GeometryReader{bounds in
                         let listWidth=min(352,max(285,bounds.size.width-676))
@@ -110,7 +121,7 @@ struct Root:View {
             if let id=m.centerEditID,m.opened,!m.stale,!m.busy,!m.savingChanges,m.draft==nil,let row=m.rows.first(where:{$0.id==id && !$0.bin && !$0.isFile && !$0.isNote}){m.draft=row}
         }){ApprovalPanel(m:m)}
         .sheet(item:$m.mergeInput){input in MergeSheet(m:m,input:input)}
-        .sheet(item:$m.draft){r in Editor(m:m,row:r)}
+        .sheet(item:$m.draft){r in if r.isKube{KubeEditor(m:m,row:r)}else{Editor(m:m,row:r)}}
         .sheet(isPresented:$m.addingGroup){GroupForm(m:m)}
     }
 }

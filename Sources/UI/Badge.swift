@@ -14,6 +14,7 @@ struct Badge:View {
         let color:Color = switch row.kind{
         case "文件": .teal
         case "安全笔记": .orange
+        case "Kubernetes": .blue
         case "SSH 密钥": .indigo
         case "API Key": .purple
         case "服务器": row.server?.tint ?? blue
@@ -22,6 +23,7 @@ struct Badge:View {
         ZStack {
             RoundedRectangle(cornerRadius:size*0.26).fill(row.linked && !row.isServer ? blue:color.opacity(0.12))
             if row.linked && !row.isServer {Image(systemName:"link").foregroundStyle(.white)}
+            else if row.isKube {Image(systemName:"hexagon").foregroundStyle(color)}
             else if row.isServer {Image(systemName:"server.rack").foregroundStyle(row.server?.tint ?? blue)}
             else if row.kind=="SSH 密钥"{Image(systemName:"terminal").foregroundStyle(color)}
             else if row.kind=="登录" {

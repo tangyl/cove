@@ -19,6 +19,8 @@ Cove 的源代码及发行构建脚本按 [Mozilla Public License 2.0](LICENSE) 
 | [hash-wasm](https://www.npmjs.com/package/hash-wasm) | 4.13.0 | hash-wasm/LICENSE |
 | [kdbxweb](https://www.npmjs.com/package/kdbxweb) | 2.1.1 | kdbxweb/LICENSE |
 
+[yaml 2.9.1](https://www.npmjs.com/package/yaml) 用于读取 kubeconfig，采用 ISC 许可证，原文随包保留在 yaml/LICENSE。
+
 构建时，Scripts/verify-final.cjs 为本机使用的 kdbxweb 增加末尾记录检查。Edge 扩展不包含上述 Node.js 运行组件。
 
 ## 名称和图标

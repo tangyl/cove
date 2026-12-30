@@ -1,6 +1,6 @@
-Cove 4.10.1   ·   Microsoft Edge 扩展
+Cove 4.13.0   ·   Microsoft Edge 扩展
 
-先安装并打开配套的 Cove 4.10.1。填充和保存需使用 Touch ID 或本机 PIN。带 Touch ID 的笔记本可在「设置 → 安全」设置合盖 PIN。每次启动后先完整解锁一次，合盖使用外接屏幕时即可用 PIN。
+先安装并打开配套的 Cove 4.13.0。填充和保存需使用 Touch ID 或本机 PIN。带 Touch ID 的笔记本可在「设置 → 安全」设置合盖 PIN。每次启动后先完整解锁一次，合盖使用外接屏幕时即可用 PIN。
 
 1. 将「安装 Edge 扩展.command」与旁边的 Edge 文件夹放在一起，打开安装脚本。脚本会检查 /Applications/Cove.app 的版本与本机签名，校验扩展文件，为当前用户安装扩展并登记本机助手。已有 Cove 注册文件和同目录的旧版扩展会先备份到 ~/Library/Application Support/CoveBridge 下的 rollback 文件夹。
 2. 在 Edge 地址栏输入 edge://extensions，开启「开发人员模式」，选择「加载解压缩的扩展」。按 ⌘⇧G 输入以下路径并选择该目录。
@@ -15,4 +15,4 @@ Cove 4.10.1   ·   Microsoft Edge 扩展
 卸载扩展时，先从 Edge 中移除 Cove。若此后不再使用助手，可移除本次安装的扩展目录和以下文件。
 ~/Library/Application Support/Microsoft Edge/NativeMessagingHosts/local.cove.fill.json
 
-扩展沿用清单版本 4.8.0，配套的安装脚本检查 Cove 4.10.1。已有相同扩展且应用路径未变时，可以直接重新加载。
+扩展沿用清单版本 4.8.0，配套的安装脚本检查 Cove 4.13.0。已有相同扩展且应用路径未变时，可以直接重新加载。

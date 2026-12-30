@@ -36,6 +36,7 @@ struct BackupPanel:View {
     @State private var search=""
     @State private var sourceLabel=""
     @State private var showPolicy=false
+    @State private var showFormat=false
     var ready:Bool {m.packageReady && !working && m.file==archive.file}
     var body:some View{
         VStack(alignment:.leading,spacing:15){
@@ -47,7 +48,10 @@ struct BackupPanel:View {
             }
             overview
             if !status.isEmpty{Text(status).font(.callout).foregroundStyle(.secondary)}
-            if let inspection {report(inspection)}
+            if showFormat {
+                FormatPanel(m:m,archive:archive,items:items,working:$working,back:{showFormat=false},reload:load)
+            }
+            else if let inspection {report(inspection)}
             else if showPolicy {policy}
             else {history}
         }.padding(24).frame(width:730,height:550)
@@ -84,6 +88,16 @@ struct BackupPanel:View {
     }
     var history:some View{
         VStack(alignment:.leading,spacing:10){
+            HStack(spacing:12){
+                Image(systemName:"lock.doc").foregroundStyle(blue)
+                Text("KDBX "+m.format).font(.headline)
+                if ["3.1","4.0"].contains(m.format){
+                    Text("可升级到 4.1").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(m.format=="4.1" ? "格式与回滚…":"升级格式…"){status="";showFormat=true}.disabled(working)
+            }.padding(.horizontal,3)
+            Divider()
             HStack{
                 Text("当前库的备份").font(.headline)
                 Spacer()
@@ -107,7 +121,7 @@ struct BackupPanel:View {
     }
     func summary(_ item:BackupItem)->some View{
         HStack{
-            Text(item.manual ? "手动":"自动").foregroundStyle(item.manual ? blue:Color.secondary)
+            Text(item.formatLabel ?? (item.manual ? "手动":"自动")).foregroundStyle(item.manual ? blue:Color.secondary)
             Text(item.date.formatted(date:.numeric,time:.standard)).monospacedDigit()
             Spacer()
             Text(VaultBackups.size(item.size)).foregroundStyle(.secondary)
@@ -125,7 +139,7 @@ struct BackupPanel:View {
             Text("待移到废纸篓  \(candidates.count) 份 · "+VaultBackups.size(candidates.reduce(0){$0+$1.size})).foregroundStyle(.secondary)
             List(candidates){item in summary(item).help(item.url.lastPathComponent)}.listStyle(.inset)
             HStack{
-                Text("手动备份、合并原件和恢复副本不参与整理。").font(.caption)
+                Text("格式变更原件、手动备份和恢复副本不参与整理。").font(.caption)
                 Spacer()
                 Button("清理一次…"){enabling=false;cleaning=true}.disabled(candidates.isEmpty || !ready)
                 if !automatic{Button("启用自动整理…"){enabling=true;cleaning=true}.disabled(!ready)}
@@ -174,7 +188,8 @@ struct BackupPanel:View {
         working=true;defer{working=false}
         let store=archive
         do{
-            try await Task.detached{try store.snapshot(bytes)}.value
+            let copy=m.replica
+            try await Task.detached{try store.snapshot(bytes,replica:copy)}.value
             status="已保存并复核手动加密备份。";await load()
         }catch{status=(error as? Failure ?? .disk).rawValue}
     }
@@ -219,12 +234,13 @@ struct BackupPanel:View {
             let req=Request(op:"recoverEntry",password:m.password,blob:bytes,ids:[entry.id],other:other)
             let result=try await Task.detached{try Store.run(req,worker:worker)}.value
             guard token==m.session,m.managingBackups,let data=result.blob,m.bytes==bytes else{return}
-            try await Task.detached{try Store.commit(data,at:store.file,previous:bytes,backupDir:store.root)}.value
+            let copy=m.replica
+            try await Task.detached{try Store.saveWorking(data,at:store.file,previous:bytes,backupDir:store.root,replica:copy)}.value
             guard token==m.session else{return}
             m.engine?.close();m.engine=nil;m.bytes=data;m.groups=result.groups;m.rows=Library.sortedRows(result.rows)
-            m.syncShortcuts(result.rows,file:store.file);m.reconcileApprovals(result.rows)
+            if copy==nil{m.syncShortcuts(result.rows,file:store.file)}else{m.markReplicaSaved()};m.reconcileApprovals(result.rows)
             m.undoTargets=[:];m.originalFolders=[:];m.filter("all");m.chosen=entry.id
-            m.lastStamp=nil;m.stale=true;m.managingBackups=false;m.busy=false
+            m.lastStamp=nil;m.stale=copy==nil;m.managingBackups=false;m.busy=false
             m.message("单条已恢复，原库已备份");m.refreshCloud(manual:true)
         }catch{
             status=(error as? Failure ?? .disk).rawValue

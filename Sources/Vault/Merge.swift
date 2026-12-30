@@ -27,6 +27,7 @@ struct MergeInput:Identifiable,@unchecked Sendable {
     let version:NSFileVersion?
     let plan:MergePlan
     var automatic=false
+    var replicaSnapshot:VaultReplica.Snapshot?=nil
     var title:String {
         guard let version else{return source.lastPathComponent}
         return "iCloud 冲突副本 · "+(version.modificationDate?.formatted() ?? "时间未知")
@@ -97,6 +98,8 @@ extension Library {
     }
     func previewMerge(_ source:URL?=nil,candidate:CloudVersion?=nil){
         guard canMerge,let file,let worker=workerURL else{return}
+        if replicaConflict{refreshCloud(manual:true);return}
+        if source != nil && !replicaReady{message(syncRestriction);return}
         let token=session,pw=password
         busy=true;problem="";progress="正在对比两个加密版本…"
         Task {
@@ -116,27 +119,48 @@ extension Library {
             }
         }
     }
-    func cancelMerge(){mergeInput=nil;busy=false}
+    func cancelMerge(){
+        if mergeInput?.replicaSnapshot != nil{mergeDeferred=true;cloud="等待处理本机与云端冲突"}
+        mergeInput=nil;busy=false
+    }
     func applyMerge(_ input:MergeInput,choices:[String:String]){
         guard opened,mergeInput?.id==input.id,input.plan.conflicts.allSatisfy({["local","remote"].contains(choices[$0.id] ?? "")}) else{return}
         beginWrite(input,choices:choices)
     }
-    private func beginWrite(_ input:MergeInput,choices:[String:String]){
+    func beginWrite(_ input:MergeInput,choices:[String:String]){
         guard opened,input.file==file,let worker=workerURL,!mergeWriting else{return}
-        let token=session,folder=backupDirectory
-        let req=Request(op:"mergeApply",password:password,blob:input.primary,other:input.other,choices:choices)
+        let token=session,folder=backupDirectory,copy=replica
+        let req=Request(op:"mergeApply",password:password,blob:input.primary,other:input.other,choices:choices,basis:input.replicaSnapshot?.base)
         mergeInput=nil;progress="正在加密、复核并备份两个版本…";mergeWriting=true
         Task {
             defer{
                 mergeWriting=false
+                if copy != nil,token==session,!quitWaiting,!mergeDeferred{refreshCloud()}
                 if quitWaiting {quitWaiting=false;if problem.isEmpty {NSApp.terminate(nil)}}
             }
             do {
                 let result=try await Task.detached(priority:.userInitiated){try Store.run(req,worker:worker)}.value
                 guard session==token,opened,let merged=result.blob else{return}
-                try await Task.detached(priority:.userInitiated){try input.commit(merged,backups:folder)}.value
+                let remaining=try await Task.detached(priority:.userInitiated){()->Bool in
+                    if let snapshot=input.replicaSnapshot{
+                        guard try copy?.read()==snapshot else{throw Failure.conflict}
+                    }
+                    try input.commit(merged,backups:folder)
+                    if let copy{
+                        if let snapshot=input.replicaSnapshot{try copy.acknowledge(merged,from:snapshot)}
+                        else if let snapshot=try copy.read(),snapshot.pending==nil{try copy.seed(merged,replacing:snapshot)}
+                        return copy.hasPending
+                    }
+                    return false
+                }.value
                 guard session==token,opened else{return}
-                engine?.close();engine=nil;bytes=merged;rows=Self.sortedRows(result.rows);groups=result.groups
+                replicaVerified=false;replicaPending=remaining;replicaConflict=false;mergeDeferred=false
+                if remaining{
+                    // Resolve native NSFileVersion conflicts first. The pending
+                    // local branch is still the visible version until reconciled.
+                    busy=false;stale=false;hasCloudConflict=false;lastStamp=nil;return
+                }
+                engine?.close();engine=nil;bytes=merged;format=result.version;rows=Self.sortedRows(result.rows);groups=result.groups
                 syncShortcuts(result.rows,file:input.file)
                 undoTargets=[:];originalFolders=[:]
                 if !input.automatic {filter("all")}
@@ -152,10 +176,11 @@ extension Library {
                 if input.source==recoveryURL {recoveryURL=nil}
                 lastStamp=nil;busy=false;stale=true;reloadFailed=false
                 message(input.automatic && choices.isEmpty ? "已自动合并 iCloud 版本 · 两份原件已备份":"合并完成 · 两份原件已备份")
-                refreshCloud()
+                if copy==nil{refreshCloud()}
             }catch{
                 guard session==token else{return}
                 problem=(error as? Failure ?? .disk).rawValue;busy=false;stale=true
+                if input.replicaSnapshot != nil{mergeDeferred=true;cloud="合并未完成 · 本机修改已保留"}
             }
         }
     }

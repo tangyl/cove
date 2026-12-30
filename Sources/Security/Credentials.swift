@@ -120,10 +120,12 @@ struct Credential:Codable,Equatable {
 extension Row{
     var api:Credential {credential ?? Credential()}
     var credentialExpired:Bool{
+        if isKube{return expired || kube?.unavailable != false}
         if kind=="API Key",let end=credential?.expires{return end<=Int(Date().timeIntervalSince1970)}
         return expired
     }
     var credentialWarning:String?{
+        if isKube,!bin{return kube==nil ? "配置损坏":kube?.warning}
         guard kind=="API Key",!bin else{return nil}
         return credentialExpired ? "已过期":credential?.reminder()
     }

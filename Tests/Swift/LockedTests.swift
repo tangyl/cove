@@ -13,7 +13,11 @@ import Foundation
             precondition(setsockopt(pair[0],SOL_SOCKET,SO_RCVTIMEO,&t,socklen_t(MemoryLayout.size(ofValue:t)))==0)
             precondition(LocalLink.waiting(server))
             try PipeIO.send(["review":"local fixture","wait":wait],server)
-            try PipeIO.send(["status":"done"],server)
+            // The caller's original receive timeout is one second. A pending
+            // approval must outlive it without retrying the same request.
+            if wait=="caller"{
+                DispatchQueue.global().asyncAfter(deadline:.now()+1.25){try? PipeIO.send(["status":"done"],server)}
+            }else{try PipeIO.send(["status":"done"],server)}
             let result=try Tools.reviewedReply(client)
             var len=socklen_t(MemoryLayout.size(ofValue:t))
             precondition(getsockopt(pair[0],SOL_SOCKET,SO_RCVTIMEO,&t,&len)==0)
@@ -55,6 +59,12 @@ import Foundation
         m.edgeActive=false
         let raw:Msg=["origin":"cove-cli","action":"shortcut","alias":"gh","argv":try ExecCommand(alias:"gh",argv:["gh","version","arg with space"]).encoded(),"shortcut":"cove","cwd":root.path]
         precondition(LockedRequest(raw)?.commandLine=="cove gh version 'arg with space'")
+        var kube=raw
+        kube["action"]="exec";kube["alias"]="kubectl"
+        kube["argv"]=try ExecCommand(alias:"kubectl",argv:["kubectl","get","pods"]).encoded()
+        precondition(LockedRequest(kube)?.commandLine=="cove kubectl get pods")
+        kube["shortcut"]="no"
+        precondition(LockedRequest(kube)?.commandLine=="cove exec kubectl -- kubectl get pods")
         for malformed in [["origin":"no"],["action":"cp"],["argv":"!"],["cwd":"relative"],["shortcut":"no"],["alias":"another"]]{
             precondition(LockedRequest(raw.merging(malformed){$1})==nil)
         }
@@ -81,7 +91,40 @@ import Foundation
         let stale=cancelled.scan!
         cancelled.loading(stale);cancelled.cancel();cancelled.prepared(details,for:stale)
         precondition(cancelled.ended && !cancelled.checkingTarget)
-        print("PASS fingerprint alone cannot approve, explicit once only, background reset and stale callback rejection")
+        print("PASS explicit review, background reset and stale callback rejection")
+        var commandPreview=initial
+        commandPreview.touchApprovesCommand=true
+        let direct=ReviewState(commandPreview,locked:true)
+        var grantedOnce=[ApprovalScope]()
+        direct.finish={if let scope=$0{grantedOnce.append(scope)}}
+        let old=direct.scan!
+        direct.complete(old,verified:true)
+        direct.prepared(details,for:old)
+        precondition(!direct.ended && grantedOnce.isEmpty)
+        direct.setInspectFirst(true)
+        let manual=direct.scan!
+        direct.setInspectFirst(false)
+        direct.loading(old);direct.prepared(details,for:old)
+        direct.loading(manual);direct.prepared(details,for:manual)
+        let live=direct.scan!
+        direct.loading(live)
+        direct.pause();direct.resume()
+        direct.prepared(details,for:live)
+        precondition(!direct.ended && grantedOnce.isEmpty)
+        let final=direct.scan!
+        direct.loading(final)
+        var stickyDetails=details;stickyDetails.canRemember=true
+        direct.prepared(stickyDetails,for:final)
+        precondition(!direct.ended)
+        direct.prepared(details,for:final);direct.allowOnce();direct.prepared(details,for:final)
+        precondition(direct.ended && !direct.checkingTarget && grantedOnce==[.once])
+        let inspect=ReviewState(commandPreview,locked:true)
+        inspect.setInspectFirst(true)
+        let verifying=inspect.scan!
+        inspect.loading(verifying);inspect.prepared(details,for:verifying)
+        precondition(!inspect.ended && inspect.checkingTarget)
+        inspect.allowOnce();precondition(inspect.ended)
+        print("PASS direct Touch ID once after binding checks, manual opt-in, stale scans, pause and permanent-grant rejection")
         let disk=ApprovalDisk(file)
         var journal=try disk.load(password:password,worker:worker)
         let active=try Store.run(Request(op:"open",password:password,blob:saved.blob),worker:worker).rows[0]
@@ -94,7 +137,19 @@ import Foundation
             do{
                 try PipeIO.send(["review":"fixture","decision":"pending"],h)
                 precondition(!input.preview(caller).fields.contains{$0.value.contains("demo account")})
-                let operation=try LockedOperation.prepare(input,caller:caller,file:file,worker:worker,password:password)
+                let snapshot=try LockedSnapshot(input,file:file)
+                if input.words.last=="synced"{
+                    try db.blob!.write(to:file,options:.atomic)
+                    defer{try? saved.blob!.write(to:file,options:.atomic)}
+                    do{
+                        _=try LockedOperation.prepare(input,caller:caller,file:file,worker:worker,password:password,snapshot:snapshot)
+                        preconditionFailure("stale preview")
+                    }catch let issue as BindingIssue{
+                        precondition(issue.message.contains("审批期间"))
+                        throw issue
+                    }
+                }
+                let operation=try LockedOperation.prepare(input,caller:caller,file:file,worker:worker,password:password,snapshot:snapshot)
                 let ready=operation.confirmation()
                 let fields=ready.fields.map{$0.value}.joined(separator:" ")
                 precondition(!ready.canRemember && fields.contains("demo account") && fields.contains("github.com"))
@@ -123,7 +178,7 @@ import Foundation
             precondition(result.0==0 && result.1=="fixture only\n")
         }
         print("PASS signed CLI, isolated KDBX, alias and explicit exec, argument boundaries and one-shot delivery")
-        for request in [["gh","auth","token"],["gh","decline"],["gh","stale"],["gh","changed"],["gh","disk"]]{
+        for request in [["gh","auth","token"],["gh","decline"],["gh","stale"],["gh","changed"],["gh","synced"],["gh","disk"]]{
             let result=try await invoke(request)
             precondition(result.0==1 && result.1.isEmpty)
         }

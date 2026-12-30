@@ -32,7 +32,9 @@ struct CloudStatus {
 }
 extension Library {
     func refreshCloud(manual:Bool=false){
-        guard opened,!busy,!savingChanges,!checking,let file else{return}
+        guard opened,!busy,!savingChanges,let file else{return}
+        if checking{if replica != nil && (manual || replicaPending){syncRetry=true};return}
+        if let replica{refreshReplica(replica,manual:manual);return}
         let token=session,stamp=lastStamp,old=bytes
         checking=true
         Task {

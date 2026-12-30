@@ -34,6 +34,7 @@ struct EntryDetails:View {
     @State private var showLinks=false
     private var subtitle:String{
         if r.bin{return "回收站"}
+        if let k=r.kube{return (k.preferred ? "默认上下文  ·  ":"")+k.method}
         if let server=r.server{return server.transport+"  ·  "+server.environment}
         if let domains=r.loginDomains{return "泛域名  ·  "+domains.include.joined(separator:"、")}
         if r.kind=="API Key"{
@@ -114,7 +115,7 @@ struct EntryDetails:View {
     }
     @ViewBuilder var fields:some View {
         VStack(spacing:0){
-            if r.isFile {
+            if r.isKube{KubeCard(m:m,row:r)}else if r.isFile {
                 FileCard(m:m,row:r)
             }else if r.kind=="API Key"{
                 CredentialCard(m:m,row:r).id(r.id)

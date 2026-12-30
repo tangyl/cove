@@ -78,6 +78,10 @@ function change(db,r){
         e.times.expiryTime=new Date(c.expires*1000)
       }
     }
+    if(row.kind==='Kubernetes'){
+      if(!row.kubePayload || row.secret || typeof row.kubePayload!=='string')throw Error('invalid')
+      set('Cove Kubernetes',row.kubePayload,true)
+    }else if(val(e,'Cove Kubernetes'))throw Error('invalid')
     if(row.kind==='SSH 密钥' && row.sshPublicKey){
       if(typeof row.sshPublicKey!=='string'||/[\r\n\0]/.test(row.sshPublicKey))throw Error('invalid')
       set('Cove SSH Public Key',row.sshPublicKey,true)

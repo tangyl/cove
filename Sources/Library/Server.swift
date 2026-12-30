@@ -92,6 +92,7 @@ extension Library {
         return true
     }
     func connect(_ row:Row)async{
+        guard replicaReady else{problem=syncRestriction;return}
         guard let s=row.server,s.valid,row.isServer,!row.bin,!row.expired,!savingChanges,!stale,
               let file,let bytes,selected==row,let user=BrowserPolicy.account(row,rows) else{return}
         let token=session
@@ -127,8 +128,8 @@ extension Library {
             notice:key==nil ? "如需密码，请在客户端提示时手动粘贴。":"密钥会加入系统 ssh-agent 5 分钟。锁库不会提前移除，期间其他程序也可以请求签名。")
         edgeActive=true
         defer{if token==session{edgeActive=false}}
-        guard await reviewWithTouch(request) == .once,session==token,opened,selected==row,!busy,!savingChanges,!stale,
-              self.file==file,self.bytes==bytes,(try? Store.read(file))==bytes,
+        guard await reviewWithTouch(request) == .once,replicaReady,session==token,opened,selected==row,!busy,!savingChanges,!stale,
+              self.file==file,self.bytes==bytes,(try? Store.readForAccess(file))==bytes,
               BrowserPolicy.account(row,rows)==user,key.map({rows.contains($0)}) ?? true else{return}
         if let key,let rule=key.tool{
             guard !paused(.agent) else{result = .blocked;return}

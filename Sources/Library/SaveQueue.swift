@@ -13,6 +13,7 @@ import CryptoKit
     let file:URL,worker:URL,backups:URL
     let password:String,token:UUID
     let logID=UUID()
+    let replica:VaultReplica?
     let disk:LocalStore?
     private var basis:Data?
     private var sent=[Mutation]()
@@ -36,7 +37,7 @@ import CryptoKit
         let batch=queued;sent+=batch;queued.removeAll();return batch
     }
     init(_ m:Library,file:URL,worker:URL,previous:Data){
-        disk=m.local;self.file=file;self.worker=worker;self.previous=previous
+        replica=m.replica;disk=m.local;self.file=file;self.worker=worker;self.previous=previous
         committed=m.rows;committedGroups=m.groups;runtime=m.engine;password=m.password;token=m.session;backups=m.backupDirectory
     }
 }
@@ -82,6 +83,11 @@ extension Library {
                 if entry.star {entry.tags.append("Favorite")}
             }else if op=="edit" {
                 guard groups.contains(where:{$0.id==entry.group}),!entry.title.isEmpty,!entry.bin else{return reject("请检查分组和标题。")}
+                if entry.isKube{
+                    guard let k=entry.kube,entry.secret.isEmpty,!rows.contains(where:{
+                        !$0.bin && $0.id != entry.id && ($0.kube?.context==k.context || (k.preferred && $0.kube?.preferred==true))
+                    }) else{return reject("上下文名称重复、已存在默认项或配置无效。")}
+                }
                 if entry.kind=="SSH 密钥"{
                     guard let line=entry.publicIdentity else{return reject("请导入或生成匹配的 SSH 密钥对。")}
                     entry.sshPublicKey=line
@@ -144,7 +150,7 @@ extension Library {
                 batch=run.takeBatch();run.inFlight=batch.count
                 callbacks=run.callbacks;run.callbacks.removeAll()
                 if run.recoveryOnly {throw Failure.conflict}
-                let previous=run.previous,file=run.file,backups=run.backups
+                let previous=run.previous,file=run.file,backups=run.backups,copy=run.replica
                 let req=Request(op:"queue",password:run.password,blob:previous,changes:batch)
                 let runtime:VaultSession
                 if let existing=run.runtime{runtime=existing}
@@ -152,14 +158,17 @@ extension Library {
                 let (saved,result,stamp)=try await Task.detached(priority:.userInitiated){()->(Data,Response,Date?) in
                     let result=try runtime.request(req)
                     guard let saved=result.blob else {throw Failure.verify}
-                    try Store.commit(saved,at:file,previous:previous,backupDir:backups)
-                    let stamp=try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
+                    try Store.saveWorking(saved,at:file,previous:previous,backupDir:backups,replica:copy)
+                    let stamp=copy != nil ? nil:try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate
                     return (saved,result,stamp)
                 }.value
                 run.previous=saved;run.inFlight=0
-                syncShortcuts(result.rows,file:file)
+                if copy==nil{syncShortcuts(result.rows,file:file)}
+                if let copy,run.token != session,!opened,self.file==file{
+                    encryptedUpload=EncryptedUpload(copy,saved);retryUploadAfter=0
+                }
                 if run.token==session {
-                    pendingWrites=run.queued.count;didSave();bytes=saved;lastStamp=stamp
+                    pendingWrites=run.queued.count;didSave();bytes=saved;lastStamp=stamp;markReplicaSaved()
                     run.committed=Self.sortedRows(result.rows);run.committedGroups=result.groups
                     if run.queued.isEmpty {
                         rows=run.committed;groups=result.groups
@@ -177,7 +186,7 @@ extension Library {
             undoTargets=[:]
             if run.token==session {
                 rows=run.committed;groups=run.committedGroups;marked=[];selecting=false
-                if !["all","bin","link","star","api","ssh","server","notes","files","web"].contains(scope) && !groups.contains(where:{$0.id==scope}){filter("all")}
+                if !["all","bin","link","star","api","ssh","kube","server","notes","files","web"].contains(scope) && !groups.contains(where:{$0.id==scope}){filter("all")}
                 if error == .conflict || error == .disk {stale=true}
             }
             problem="更改未全部保存。"+error.rawValue
@@ -214,7 +223,7 @@ extension Library {
         saveRun=nil;pendingWrites=0
         if run.token==session{discoverPending()}
         if failure==nil && run.token==session {
-            cloud="正在检查同步"
+            cloud=replicaPending ? "本机已保存 · 待同步":"正在检查同步"
             refreshCloud()
         }
         if quitWaiting {

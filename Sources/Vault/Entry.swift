@@ -5,6 +5,7 @@ struct Row: Codable, Identifiable, Equatable {
     var credential:Credential?
     var tool:ToolRule? = nil
     var server:ServerInfo?
+    var kubePayload:String?
     var sshPublicKey:String?
     var isolated:Bool?
     var guarded:Bool?
@@ -23,6 +24,7 @@ struct Row: Codable, Identifiable, Equatable {
     var search:String {
         var fields=[title,user,url,kind]+tags+links
         if let d=loginDomains{fields += ["泛域名"]+d.include+d.exclude}
+        if let k=kube{fields += [k.context,k.cluster,k.identity,k.namespace,k.server,k.method]}
         if kind=="API Key"{fields += api.searchTerms}
         if isFile && guarded != true {fields += (attachments ?? []).map{$0.name}}
         if isNote && !protectedNote {fields.append(notes)}

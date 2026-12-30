@@ -5,7 +5,7 @@ extension Library {
     func lockedBrowser(_ origin:String,_ peer:FileHandle,prepare:Bool,submission:BrowserSubmission?)async{
         func fail(_ reason:String){try? PipeIO.send(["error":reason],peer)}
         refreshLid()
-        guard canReviewLocked,let file,let worker=workerURL,httpsOrigin(origin)==origin,
+        guard replicaReady,canReviewLocked,let file,let worker=workerURL,httpsOrigin(origin)==origin,
               !paused(.browser),NSApp.modalWindow==nil,LocalLink.waiting(peer) else{
             return fail("请先在 Cove 解锁并启用 "+authName+"，检查浏览器授权或完成当前操作。")
         }
@@ -16,7 +16,7 @@ extension Library {
         ctx.touchIDAuthenticationAllowableReuseDuration=0
         pendingWindowUnlock=false;edgeActive=true;edgeContext=ctx
         func current()->Bool{
-            session==token && currentAuth(revision) && edgeActive && edgeContext===ctx && !opened && !busy && !creating &&
+            replicaReady && session==token && currentAuth(revision) && edgeActive && edgeContext===ctx && !opened && !busy && !creating &&
             !savingChanges && !mergeWriting && !stale && !quitWaiting && quickUnlockReady &&
             self.file==file && !paused(.browser) && !Task.isCancelled &&
             ProcessInfo.processInfo.systemUptime<deadline && LocalLink.waiting(peer) &&

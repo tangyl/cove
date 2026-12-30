@@ -63,6 +63,7 @@ struct CoveApp:App {
                 if let panel=lib.reviewPanel{
                     Button("查看待授权请求"){panel.reveal()}
                 }
+                Button("导入 kubeconfig…"){Task{await lib.reviewKubeImport()}}.disabled(!lib.canImportKube)
                 Button("导入本机 SSH 密钥对…"){lib.reviewSSHImport()}.disabled(!lib.canImportSSH)
                 Button("快速搜索"){QuickAccess.shared.toggle()}.keyboardShortcut("k")
                 Button("查找重复登录…"){lib.duplicatesOpen=true}.disabled(!lib.canMerge)

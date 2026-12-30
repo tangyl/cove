@@ -1,4 +1,4 @@
-# 构建 Cove 4.10.1 通用版
+# 构建 Cove 4.13.0 通用版
 
 [下载本版源代码](../README.md) 后在一份干净的副本中操作。开发版使用根目录的 build.sh，发行版通过 Distribution.patch 适配 macOS 13 和 14 并使用内置 Node.js。兼容性修改按仓库根目录的 MPL-2.0 提供。
 

@@ -31,7 +31,7 @@ struct ToolCard:View {
             if let file=m.file {
                 let linked=ShortcutManager.installed?.owns(rule.alias)==true
                 if linked && !m.savingChanges {
-                    let quick=rule.alias+(rule.allowExec==true && row.api.provider=="阿里云" ? " sts GetCallerIdentity":"")
+                    let quick=rule.alias+rule.cliExampleSuffix
                     command(quick)
                 }
                 Button(linked ? "移除本机快捷链接":"另建本机快捷链接"){
@@ -66,10 +66,34 @@ struct ToolCard:View {
                     if expanded{details(rule)}
                 }.font(.callout)
                 if !ssh{
-                    Text("首次审批需本机验证。已记住的命令可在「授权中心」撤销。").font(.callout).foregroundStyle(.secondary)
+                    if rule.allowExec==true{
+                        ToolInstructions()
+                    }else{
+                        Text("Cove 为固定程序提供密钥。请在终端等待本人审批，固定程序不接受额外参数。").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }else{Text("调用已关闭。点击管理设置按次授权。").foregroundStyle(.secondary)}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(16)
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.primary.opacity(0.10)))
+    }
+}
+
+struct ToolInstructions:View {
+    @State private var copied=false
+    var kubernetes=false
+    var body:some View{
+        VStack(alignment:.leading,spacing:6){
+            Text(kubernetes ? "用 cove kubectl 替代 kubectl，Cove 管理集群凭据。":"用 cove 加别名替代原 CLI 名称，参数照常写。Cove 负责提供密钥。")
+                .fixedSize(horizontal:false,vertical:true)
+            Text("提示待审批时，请保持命令运行，等本人批准或拒绝。")
+                .fixedSize(horizontal:false,vertical:true)
+            Button(copied ? "已复制调用指引":"复制给 AI 的调用指引"){
+                let pasteboard=NSPasteboard.general
+                pasteboard.clearContents()
+                copied=pasteboard.setString(ToolGuide.agent,forType:.string)
+                DispatchQueue.main.asyncAfter(deadline:.now()+2){copied=false}
+            }.buttonStyle(.link)
+                .help("复制通用示例和等待审批的规则，不包含库中数据。")
+        }.font(.callout).foregroundStyle(.secondary)
     }
 }

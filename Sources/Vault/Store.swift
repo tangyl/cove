@@ -40,7 +40,17 @@ enum Store {
         defer{session.close()}
         return try session.request(req)
     }
-    static func commit(_ data:Data,at url:URL,previous:Data?,backupDir:URL=backups,beforeReplace:()throws->Void={})throws {
+    static func keepBackup(_ previous:Data,at url:URL,backupDir:URL)throws{
+        let fm=FileManager.default
+        let folder=VaultBackups(root:backupDir,file:url).folder
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let name=ISO8601DateFormatter().string(from:Date()).replacingOccurrences(of:":",with:"-")+"-"+UUID().uuidString+".kdbx"
+        let copy=folder.appendingPathComponent(name)
+        try previous.write(to:copy,options:.withoutOverwriting)
+        guard try Data(contentsOf:copy)==previous else {throw Failure.conflict}
+    }
+    enum FormatChange {case upgrade,rollback}
+    static func commit(_ data:Data,at url:URL,previous:Data?,backupDir:URL=backups,formatChange:FormatChange?=nil,beforeReplace:()throws->Void={})throws {
         guard data.count<=64*1024*1024 else{throw Failure.vaultSize}
         var err:NSError?,result:Result<Void,Error>?
         NSFileCoordinator().coordinate(writingItemAt:url,options:.forReplacing,error:&err){u in
@@ -49,25 +59,32 @@ enum Store {
                 if let previous {
                     try trusted(u)
                     guard try Data(contentsOf:u)==previous else {throw Failure.conflict}
-                    let folder=VaultBackups(root:backupDir,file:url).folder
-                    try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-                    let name=ISO8601DateFormatter().string(from:Date()).replacingOccurrences(of:":",with:"-")+"-"+UUID().uuidString+".kdbx"
-                    let copy=folder.appendingPathComponent(name)
-                    try previous.write(to:copy,options:.withoutOverwriting)
-                    guard try Data(contentsOf:copy)==previous,try Data(contentsOf:u)==previous else {throw Failure.conflict}
+                    if let formatChange {
+                        try FormatMigration.checkCloud(u)
+                        try VaultBackups(root:backupDir,file:url).keepOriginal(previous,replacement:data,rollback:formatChange == .rollback)
+                        try trusted(u)
+                        try FormatMigration.checkCloud(u)
+                    }else{
+                        try keepBackup(previous,at:url,backupDir:backupDir)
+                    }
+                    guard try Data(contentsOf:u)==previous else{throw Failure.conflict}
+                    if formatChange != nil {try Task.checkCancellation()}
                     try beforeReplace()
                     try data.write(to:u,options:.atomic)
                 }else{
                     guard !fm.fileExists(atPath:u.path) else {throw Failure.conflict}
                     try data.write(to:u,options:.withoutOverwriting)
                 }
-                guard try Data(contentsOf:u)==data else {throw Failure.disk}
+                guard (try? Data(contentsOf:u))==data else {
+                    if formatChange != nil {throw MigrationIssue.readback}
+                    throw Failure.disk
+                }
             }
         }
         guard let result else {throw Failure.disk}
         try result.get()
         let archive=VaultBackups(root:backupDir,file:url)
-        if previous != nil && archive.automatic {
+        if formatChange==nil && previous != nil && archive.automatic {
             do{
                 let pending=archive.candidates(try archive.list())
                 if !pending.isEmpty{try archive.rotate(pending)}

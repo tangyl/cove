@@ -16,4 +16,5 @@ stage_worker() {
     cp Worker/vault.cjs Resources/public_suffix_list.dat "$resources/"
     ditto Worker/lib "$resources/lib"
     ditto node_modules "$resources/node_modules"
+    rm -f "$resources/node_modules/.bin/yaml"
 }

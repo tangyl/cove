@@ -81,7 +81,7 @@ extension Library {
     func authenticateVault(enroll:Bool){
         pendingWindowUnlock=false
         guard let file,!creating,!busy,!savingChanges,!edgeActive,!quitWaiting,
-              opened==enroll, enroll ? (!stale && !password.isEmpty) : touchUnlockReady else{return}
+              opened==enroll, enroll ? (replicaReady && !stale && !password.isEmpty) : touchUnlockReady else{return}
         let ctx=LAContext()
         ctx.localizedFallbackTitle=""
         ctx.localizedReason=enroll ? "为当前 Cove 密码库开启指纹解锁":"解锁当前 Cove 密码库"

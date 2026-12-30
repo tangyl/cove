@@ -47,7 +47,7 @@ struct ApprovalEntry:Codable,Identifiable {
         command=CommandSummary(op:op,rule:rule,args:args).text
         redacted=true
         var info=stat()
-        guard !row.id.isEmpty,!row.bin,row.kind=="API Key",!rule.digest.isEmpty,
+        guard !row.id.isEmpty,!row.bin,(row.kind=="API Key" || row.isKube),!rule.digest.isEmpty,
               !paths.isEmpty,stat(directory,&info)==0,info.st_mode & S_IFMT == S_IFDIR else{throw Failure.invalid}
         var fields=[[op,alias,program,rule.digest,directory,String(info.st_dev),String(info.st_ino)],args,paths]
         parserRevision=CommandParsers.lookup(program)?.revision

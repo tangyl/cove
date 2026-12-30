@@ -15,7 +15,7 @@ final class LockedSave {
     init(origin:String,file:URL,worker:URL,password:String,input:BrowserSubmission)throws{
         guard httpsOrigin(origin)==origin,BrowserSubmission.validAccount(input.account) else{throw Failure.invalid}
         self.origin=origin;self.file=file;self.worker=worker;self.password=password;self.input=input
-        let previous=try Store.read(file)
+        let previous=try Store.readForAccess(file)
         let runtime=try VaultSession(worker)
         let db=try runtime.request(Request(op:"open",password:password,blob:previous))
         guard let root=db.groups.first?.id,!root.isEmpty else{throw Failure.invalid}
@@ -26,7 +26,7 @@ final class LockedSave {
         let disk=ApprovalDisk(file)
         do{
             let journal=try disk.load(password:password,worker:worker)
-            guard !disk.needsRecovery,try Store.read(file)==previous else{throw Failure.conflict}
+            guard !disk.needsRecovery,try Store.readForAccess(file)==previous else{throw Failure.conflict}
             try Task.checkCancellation()
             self.disk=disk;self.journal=journal
         }catch{disk.finish();throw error}
@@ -59,7 +59,7 @@ final class LockedSave {
         guard !consumed else{throw Failure.invalid}
         let row=try target(index)
         guard !row.id.isEmpty,row.secret.utf8.elementsEqual(input.password.utf8) else{return false}
-        guard try Store.read(file)==previous else{throw Failure.conflict}
+        guard try Store.readForAccess(file)==previous else{throw Failure.conflict}
         consumed=true
         try record("已有相同记录",.done,id:row.id)
         return true
@@ -71,7 +71,7 @@ final class LockedSave {
         do{
             try check()
             var row=try target(index)
-            guard !row.secret.utf8.elementsEqual(input.password.utf8),try Store.read(file)==previous else{throw Failure.conflict}
+            guard !row.secret.utf8.elementsEqual(input.password.utf8),try Store.readForAccess(file)==previous else{throw Failure.conflict}
             let newID=row.id.isEmpty ? UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased():nil
             let id=newID ?? row.id
             row.secret=input.password
@@ -91,6 +91,11 @@ final class LockedSave {
                   saved.secret.utf8.elementsEqual(input.password.utf8) else{throw Failure.verify}
             try check()
             try Store.commit(data,at:file,previous:previous,backupDir:backupDir,beforeReplace:check)
+            if let copy=VaultReplica.forFile(file){
+                // The cloud write has already succeeded. A failed mirror is
+                // reconciled on the next open and must never cause a retry.
+                try? copy.seed(data,replacing:VaultReplica.Snapshot(base:previous,pending:nil))
+            }
             journal.events.removeAll{$0.id==pending}
             try? record(newID==nil ? "锁定时更新密码":"锁定时保存登录",.done,id:id)
         }catch{
